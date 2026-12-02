@@ -19,12 +19,24 @@ struct IZRootView: View {
         )
     }
 
+    /// Sidebar selection is optional because a split view can have no row
+    /// selected, while a tab view always has one.
+    private var sidebarSelection: Binding<IZRoute?> {
+        Binding(
+            get: { model.route },
+            set: { route in
+                if let route {
+                    model.route = route
+                }
+            }
+        )
+    }
+
     var body: some View {
         #if os(macOS)
         NavigationSplitView {
-            List(IZRoute.allCases, id: \.self, selection: routeSelection) { route in
+            List(IZRoute.allCases, id: \.self, selection: sidebarSelection) { route in
                 Label(route.title, systemImage: route.symbolName)
-                    .tag(route)
             }
             .navigationTitle("IyanZign")
         } detail: {
