@@ -13,16 +13,16 @@ final class IZLaunchUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
     func testLaunchShowsTheLibrary() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(
-            app.tabBars.buttons["Library"].waitForExistence(timeout: 60),
-            "the library tab must appear after launch"
-        )
+        let libraryTab = app.tabBars.buttons["Library"]
+        XCTAssertTrue(libraryTab.waitForExistence(timeout: 60), "the library tab must appear after launch")
         XCTAssertTrue(app.navigationBars["Library"].exists, "the library must be the initial destination")
     }
 
+    @MainActor
     func testEveryTabIsReachable() {
         let app = XCUIApplication()
         app.launch()

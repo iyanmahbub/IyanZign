@@ -130,7 +130,6 @@ public enum IZSharedError: Error, Sendable, Equatable {
     case copyFailed(String)
 }
 
-
 /// Date-stable codecs for the values in this module.
 ///
 /// Encoders are built per call: a shared instance would be mutable state that
