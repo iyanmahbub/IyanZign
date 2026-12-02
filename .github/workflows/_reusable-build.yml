@@ -63,6 +63,10 @@ on:
         description: Fail when no project, workspace, or package manifest exists.
         type: boolean
         default: false
+      runner:
+        description: macOS runner label. Leave empty to use the MACOS_RUNNER repository variable or the Intel default.
+        type: string
+        default: ""
     outputs:
       version:
         description: Version read from the VERSION file.

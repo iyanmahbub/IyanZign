@@ -123,6 +123,14 @@ Core engines are synchronized by the `core-sync` workflow:
 | `pr-labeler.yml`       | Pull request activity                | Type, area, breaking-change, and size labels                             |
 | `stale.yml`            | Daily schedule                       | Mark and close stale issues and pull requests                           |
 
+### Runner Selection
+
+macOS jobs run on Intel runners (`macos-15-intel`) by default because the arm64
+image pool is the one GitHub flags for long queue times under high demand;
+Intel runners build arm64 device binaries identically. The `MACOS_RUNNER`
+repository variable overrides the label for every macOS job without a code
+change, and the reusable build workflow also accepts a per-call `runner` input.
+
 ### Release Flow
 
 ```
