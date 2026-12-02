@@ -204,7 +204,12 @@ jobs:
             echo "Documentation already references $TARGET_REPOSITORY; nothing to synchronize."
             exit 0
           fi
-          python3 Scripts/rebrand_repo.py --owner "$owner" --repo "$slug"
+          # The owner id rebuilds the noreply contact addresses; it is looked
+          # up, never written down.
+          owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null || true)"
+          arguments=(--owner "$owner" --repo "$slug")
+          if [[ -n "$owner_id" ]]; then arguments+=(--owner-id "$owner_id"); fi
+          python3 Scripts/rebrand_repo.py ${arguments[@]+"${arguments[@]}"}
           python3 Scripts/preflight_check.py --only document_links,footprint,identity
           rm -f .git/hooks/*
           git config user.name "$AUTOMATION_NAME"
