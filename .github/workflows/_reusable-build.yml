@@ -100,15 +100,13 @@ jobs:
       BUNDLE_ID: com.iyanzign.app
       CONFIGURATION: ${{ inputs.configuration }}
       PLATFORM: ${{ inputs.platform }}
-      DERIVED_DATA: ${{ runner.temp }}/DerivedData
-      ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
-      EXPORT_DIR: ${{ runner.temp }}/Export
-      REPORTS_DIR: ${{ runner.temp }}/Reports
       SIGNING_CERTIFICATE_BASE64: ${{ secrets.SIGNING_CERTIFICATE_BASE64 }}
       SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       EXPORT_OPTIONS_BASE64: ${{ secrets.EXPORT_OPTIONS_BASE64 }}
       NOTARY_KEYCHAIN_PROFILE: ${{ secrets.NOTARY_KEYCHAIN_PROFILE }}
+    # NOTE: the runner context is intentionally not used here; it is only
+    # available inside step-level keys, so derived paths are declared per step.
     steps:
       - name: Check out sources
         uses: actions/checkout@v4
@@ -234,7 +232,7 @@ jobs:
           security list-keychain -d user -s "$keychain_path" login.keychain-db
           security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$keychain_password" "$keychain_path"
           rm -f "$certificate_path"
-          echo "signing-keychain=$keychain_path" >> "$GITHUB_ENV"
+          echo "SIGNING_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
           echo "Signing certificate imported."
 
       - name: Build, test, or archive (Xcode project)
@@ -246,6 +244,9 @@ jobs:
           ROOT_FLAG: ${{ steps.scheme.outputs.root-flag }}
           RUN_TESTS: ${{ inputs.run-tests }}
           ARCHIVE: ${{ inputs.archive }}
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
+          REPORTS_DIR: ${{ runner.temp }}/Reports
         shell: bash
         run: |
           set -euo pipefail
@@ -302,6 +303,8 @@ jobs:
         env:
           EXPORT_METHOD: ${{ inputs.export-method }}
           TEAM_ID: ${{ inputs.team-id }}
+          ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
+          EXPORT_DIR: ${{ runner.temp }}/Export
         shell: bash
         run: |
           set -euo pipefail
@@ -342,6 +345,7 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          EXPORT_DIR: ${{ runner.temp }}/Export
         shell: bash
         run: |
           set -euo pipefail
@@ -362,7 +366,7 @@ jobs:
 
       - name: Notarize and staple macOS packages
         if: inputs.notarize && inputs.export && inputs.platform == 'macOS' && env.NOTARY_KEYCHAIN_PROFILE != ''
-        working-directory: ${{ env.EXPORT_DIR }}
+        working-directory: ${{ runner.temp }}/Export
         shell: bash
         run: |
           set -euo pipefail
@@ -375,7 +379,7 @@ jobs:
 
       - name: Write checksums
         if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
-        working-directory: ${{ env.EXPORT_DIR }}
+        working-directory: ${{ runner.temp }}/Export
         shell: bash
         run: |
           set -euo pipefail
@@ -392,8 +396,8 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-${{ inputs.configuration }}
           path: |
-            ${{ env.EXPORT_DIR }}
-            ${{ env.ARCHIVE_PATH }}/dSYMs
+            ${{ runner.temp }}/Export
+            ${{ runner.temp }}/IyanZign.xcarchive/dSYMs
           if-no-files-found: ignore
           retention-days: 14
 
@@ -403,15 +407,15 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-results
           path: |
-            ${{ env.REPORTS_DIR }}
-            ${{ env.DERIVED_DATA }}/Logs
+            ${{ runner.temp }}/Reports
+            ${{ runner.temp }}/DerivedData/Logs
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Remove signing keychain
-        if: always() && env.signing-keychain != ''
+        if: always() && env.SIGNING_KEYCHAIN != ''
         run: |
-          security delete-keychain "$signing-keychain" || true
+          security delete-keychain "$SIGNING_KEYCHAIN" || true
 
     outputs:
       version: ${{ steps.meta.outputs.version }}

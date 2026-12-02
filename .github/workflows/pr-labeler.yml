@@ -94,7 +94,4 @@ jobs:
             }
             const summary = `Added: ${toAdd.join(', ') || 'none'}; removed sizes: ${wrongSizes.join(', ') || 'none'}; files: ${paths.length}; changed lines: ${changed}`;
             core.info(summary);
-            await core.summary
-              .addHeading('Labeler')
-              .addRaw(summary)
-              .write();
+            await core.summary.addHeading('Labeler').addRaw(summary).write();

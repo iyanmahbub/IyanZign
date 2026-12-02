@@ -102,11 +102,11 @@ jobs:
             count=$((count + 1))
             message="$(git log -1 --format=%B "$sha")"
             if ! grep -qi '^Signed-off-by:' <<< "$message"; then
-              echo "::error file=,title=Missing sign-off::commit $sha lacks a Signed-off-by trailer (commit with git commit --no-verify -s)"
+              echo "::error title=Missing sign-off::commit $sha lacks a Signed-off-by trailer (commit with git commit --no-verify -s)"
               exit 1
             fi
             if grep -qiE '^[[:space:]]*(co-authored-by|generated-by|generated-with):' <<< "$message"; then
-              echo "::error file=,title=Forbidden trailer::commit $sha carries a trailer other than the sign-off"
+              echo "::error title=Forbidden trailer::commit $sha carries a trailer other than the sign-off"
               exit 1
             fi
           done
