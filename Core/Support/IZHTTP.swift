@@ -167,7 +167,7 @@ public struct IZRetryPolicy: Sendable {
     }
 
     /// Execute an operation with exponential backoff on retryable failures.
-    public func execute<T: Sendable>(_ operation: () async throws -> T) async throws -> T {
+    public func execute<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
         var delay = baseDelay
         var lastError: Error = IZError.transport("no attempt was made")
         for attempt in 1...max(1, attempts) {

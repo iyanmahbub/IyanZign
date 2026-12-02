@@ -131,16 +131,18 @@ public actor IZAnisetteClient {
         let url = server.appendingPathComponent("v3").appendingPathComponent("provisioning_session")
         let body: [String: Any] = ["org_id": organization, "provisioning_session": session]
         let payload = try JSONSerialization.data(withJSONObject: body, options: [])
+        // The request is built on the actor; the retry closure only carries the
+        // immutable value and the sendable transport.
+        let request = IZHTTPRequest(
+            url: url,
+            method: "POST",
+            headers: requestHeaders(additional: ["Content-Type": "application/json"]),
+            body: payload,
+            timeout: 20
+        )
+        let transport = self.transport
         let response = try await retry.execute {
-            try await transport.perform(
-                IZHTTPRequest(
-                    url: url,
-                    method: "POST",
-                    headers: requestHeaders(additional: ["Content-Type": "application/json"]),
-                    body: payload,
-                    timeout: 20
-                )
-            )
+            try await transport.perform(request)
         }
         guard response.isSuccess else {
             throw error(for: response, server: server)
@@ -151,19 +153,19 @@ public actor IZAnisetteClient {
 
     private func requestIdentity(from server: URL) async throws -> IZAnisetteData {
         let url = server.appendingPathComponent("v3").appendingPathComponent("client_info")
+        let request = IZHTTPRequest(
+            url: url,
+            method: "POST",
+            headers: requestHeaders(additional: [
+                "Content-Type": "application/json",
+                "X-Apple-I-Request-Context": "akd"
+            ]),
+            body: Data("{}".utf8),
+            timeout: 20
+        )
+        let transport = self.transport
         let response = try await retry.execute {
-            try await transport.perform(
-                IZHTTPRequest(
-                    url: url,
-                    method: "POST",
-                    headers: requestHeaders(additional: [
-                        "Content-Type": "application/json",
-                        "X-Apple-I-Request-Context": "akd"
-                    ]),
-                    body: Data("{}".utf8),
-                    timeout: 20
-                )
-            )
+            try await transport.perform(request)
         }
         if response.status == 429 {
             throw IZError.transport("provisioner throttled the request with HTTP 429")
