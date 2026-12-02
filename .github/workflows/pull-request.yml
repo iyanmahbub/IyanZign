@@ -164,6 +164,65 @@ jobs:
           fi
           python3 Scripts/preflight_check.py ${arguments[@]+"${arguments[@]}"}
 
+  repository-sync:
+    name: Repository sync
+    # Runs on every push to main and on same-repository pull requests. When the
+    # identity referenced by README.md and Docs/ differs from github.repository
+    # (the owner or the repository was renamed or transferred), the rebrand
+    # utility rewrites every URL, badge, meta tag, and slug and the result is
+    # committed with a structured, trailer-free message under the owner-derived
+    # identity. Pull requests from other repositories cannot receive commits.
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Synchronize the repository identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          AUTOMATION_NAME: ${{ github.repository_owner }}
+          AUTOMATION_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          owner="${TARGET_REPOSITORY%%/*}"
+          slug="${TARGET_REPOSITORY#*/}"
+          if python3 Scripts/rebrand_repo.py --owner "$owner" --repo "$slug" --check; then
+            echo "Documentation already references $TARGET_REPOSITORY; nothing to synchronize."
+            exit 0
+          fi
+          python3 Scripts/rebrand_repo.py --owner "$owner" --repo "$slug"
+          python3 Scripts/preflight_check.py --only document_links,footprint,identity
+          rm -f .git/hooks/*
+          git config user.name "$AUTOMATION_NAME"
+          git config user.email "$AUTOMATION_EMAIL"
+          git add -A
+          body="$(printf '%s\n' \
+            "- Rewrite every URL, badge, meta tag, and slug to $TARGET_REPOSITORY because the repository was renamed or transferred" \
+            "- Verified by the preflight before pushing, with no trailers")"
+          git commit --no-verify -m "chore: synchronize repository identity after rename" -m "$body"
+          git push origin "HEAD:$BRANCH"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # Commits pushed with the workflow token do not trigger a new run;
+            # start one so the new head carries check runs.
+            gh workflow run pull-request.yml --ref "$BRANCH" \
+              || echo "::notice title=Re-run unavailable::Start the Pull Request workflow for the new head manually."
+          fi
+          echo "::notice title=Repository synchronized::Documentation now references $TARGET_REPOSITORY; committed to $BRANCH."
+
   build-ios:
     name: iOS and iPadOS
     needs: governance

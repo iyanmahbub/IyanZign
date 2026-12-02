@@ -110,7 +110,7 @@ Core engines are synchronized by the `core-integration` workflow:
 | Workflow                    | Trigger                              | Responsibility                                                            |
 | --------------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
 | `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
-| `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, structured commit messages and description), iOS and macOS builds with tests |
+| `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, structured commit messages and description), automatic repository identity synchronization after a rename, iOS and macOS builds with tests |
 | `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
 | `ci-automerge.yml`          | `auto-merge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
 | `nightly-snapshot.yml`      | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
@@ -134,9 +134,17 @@ No workflow hardcodes the hosting identity. Automated commits carry
 release links and API paths are built from `${{ github.repository }}` and
 `${{ github.server_url }}`. Scripts and the `Makefile` derive the owner and
 slug from `git remote get-url origin`, so a transfer or rename of the
-repository needs no workflow change. Documentation carries literal URLs;
-`Scripts/rebrand_repo.py` rewrites every URL, badge, slug, and noreply address
-in one pass when the identity changes.
+repository needs no workflow change.
+
+Documentation carries literal URLs, and a rename synchronizes them
+automatically. The `repository-sync` job of `pull-request.yml` runs on every
+push to `main` and on same-repository pull requests: it compares
+`${{ github.repository }}` with the identity the documentation still
+references (`Scripts/rebrand_repo.py --check`), and when they differ it runs
+`Scripts/rebrand_repo.py`, which rewrites every clone, SSH, and Pages URL,
+status badge, `<meta name="repository">` tag, and fallback slug, then commits
+the result as a structured, trailer-free commit under the owner-derived
+identity.
 
 `Scripts/preflight_check.py` is the single policy gate. It validates the
 semantic version, the changelog header, the Global Directory Hierarchy Rule,

@@ -74,7 +74,7 @@ IyanZign/
     │   └── feature_request.yml
     └── workflows/            # Thirteen workflows, each named after its purpose
         ├── _build-and-package.yml  # Shared build, test, lint, archive, export, validate
-        ├── pull-request.yml        # Preflight, governance, lint, iOS and macOS builds, tests
+        ├── pull-request.yml        # Preflight, governance, identity sync after a rename, lint, builds, tests
         ├── ci-diagnostics.yml      # Repairs style failures and re-runs flakes once
         ├── ci-automerge.yml        # Squash-merges labelled pull requests once every check is green
         ├── nightly-snapshot.yml    # Nightly builds with tests and tracking issues

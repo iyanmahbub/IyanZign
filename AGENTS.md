@@ -92,6 +92,17 @@ this one wins.
   NEW_OWNER --repo NEW_REPO --owner-id OWNER_ID` (or `make rebrand
   NEW_OWNER=... NEW_REPO=...`) to rewrite every URL, badge, slug, and
   noreply address in one pass, then run the preflight.
+- Renaming the GitHub owner or the repository synchronizes the whole
+  repository automatically. On every push to `main` and on every
+  same-repository pull request, the `repository-sync` job of
+  `pull-request.yml` compares `${{ github.repository }}` with the identity
+  referenced by `README.md` and `Docs/` (`python3 Scripts/rebrand_repo.py
+  --check`). When they differ it runs `python3 Scripts/rebrand_repo.py`, which
+  rewrites every clone, SSH, and Pages URL, status badge, `<meta
+  name="repository">` tag, fallback slug, and (when the owner id is known)
+  noreply address, then commits the result to the branch with a structured,
+  trailer-free message under the owner-derived identity. No username or slug
+  is ever written into the workflow.
 - `Scripts/preflight_check.py` fails when any of the protected files names
   the owner literally, when a commit in scope carries a trailer, and when a
   configured noreply address belongs to a different owner than the origin
@@ -161,8 +172,9 @@ When integrating a core engine from an external source:
   is two to five concise bullets (what changed and why); both are validated
   by the preflight and become the squash commit message.
 - The `pull-request.yml` workflow (Pull Request) runs the preflight suite,
-  governance, lint, iOS build, macOS build, and tests; its status badge is the
-  repository health indicator in `README.md`.
+  governance, repository identity synchronization, lint, iOS build, macOS
+  build, and tests; its status badge is the repository health indicator in
+  `README.md`.
 - Required checks: preflight, governance, lint, iOS build, macOS build, tests.
 - Applying the `auto-merge` label enables `ci-automerge.yml` to run
   `gh pr merge --squash --delete-branch` once every check is green and the
