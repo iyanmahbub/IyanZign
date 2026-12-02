@@ -11,13 +11,21 @@ import SwiftUI
 @main
 struct IyanZignApp: App {
     @State private var model = IZAppModel()
+    @State private var catalog = IZCatalogModel()
 
     var body: some Scene {
         WindowGroup {
-            IZRootView()
+            RootTabView()
                 .environment(model)
+                .environment(catalog)
                 .onOpenURL { url in
                     model.open(url)
+                    Task {
+                        await catalog.handle(url)
+                    }
+                }
+                .task {
+                    await catalog.loadStarterSources()
                 }
         }
     }

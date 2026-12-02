@@ -37,6 +37,11 @@ enum IZAppPaths {
         containerRoot.appendingPathComponent("Backups", isDirectory: true)
     }
 
+    /// Directory that holds packages downloaded from a source.
+    static var downloadsDirectory: URL {
+        containerRoot.appendingPathComponent("Downloads", isDirectory: true)
+    }
+
     /// Directory that holds packages delivered by the share sheet.
     static var inboxDirectory: URL {
         containerRoot.appendingPathComponent(IZAppGroupStore.inboxDirectoryName, isDirectory: true)

@@ -1,17 +1,20 @@
 //
-//  IZRootView.swift
+//  RootTabView.swift
 //  IyanZign
 //
-//  Root scene. A split view on the platforms that have room for a sidebar and a
-//  tab view where they do not; both read the same routes and the same model.
+//  Root scene. A tab view where the tabs are the four catalog destinations, and
+//  a split view on the platforms that have room for a sidebar. Both read the
+//  same routes and the same models, so a link, a tab, and a sidebar row select
+//  the very same screen.
 //
 
-import IyanZignCore
 import SwiftUI
 
-struct IZRootView: View {
+struct RootTabView: View {
     @Environment(IZAppModel.self)
     private var model
+    @Environment(IZCatalogModel.self)
+    private var catalog
 
     private var routeSelection: Binding<IZRoute> {
         Binding(
@@ -36,16 +39,18 @@ struct IZRootView: View {
     var body: some View {
         #if os(macOS)
         NavigationSplitView {
-            List(IZRoute.allCases, id: \.self, selection: sidebarSelection) { route in
+            List(IZRoute.tabs, id: \.self, selection: sidebarSelection) { route in
                 Label(route.title, systemImage: route.symbolName)
             }
             .navigationTitle("IyanZign")
         } detail: {
-            destination(for: model.route)
+            NavigationStack {
+                destination(for: model.route)
+            }
         }
         #else
         TabView(selection: routeSelection) {
-            ForEach(IZRoute.allCases, id: \.self) { route in
+            ForEach(IZRoute.tabs) { route in
                 NavigationStack {
                     destination(for: route)
                 }
@@ -61,15 +66,24 @@ struct IZRootView: View {
     @ViewBuilder
     private func destination(for route: IZRoute) -> some View {
         switch route {
+        case .discover:
+            IZDiscoverView()
+        case .sources:
+            IZSourcesView()
         case .library:
             IZLibraryView()
-        case .device, .backup, .settings:
-            IZSettingsView(route: route)
+        case .settings:
+            IZSettingsHubView()
+        case .device:
+            IZSettingsView(route: .device)
+        case .backup:
+            IZSettingsView(route: .backup)
         }
     }
 }
 
 #Preview {
-    IZRootView()
+    RootTabView()
         .environment(IZAppModel())
+        .environment(IZCatalogModel())
 }

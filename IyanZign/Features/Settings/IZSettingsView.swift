@@ -22,7 +22,7 @@ struct IZSettingsView: View {
                 deviceSection
             case .backup:
                 backupSection
-            case .library, .settings:
+            case .discover, .library, .sources, .settings:
                 aboutSection
             }
             statusSection

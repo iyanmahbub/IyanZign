@@ -17,7 +17,7 @@ import SwiftUI
 @Observable
 final class IZAppModel {
     /// Selected destination.
-    var route: IZRoute = .library
+    var route: IZRoute = .discover
     /// One-line status shown under the toolbar.
     var statusMessage = "Ready."
     /// Whether an operation is running.
@@ -35,6 +35,7 @@ final class IZAppModel {
     private let tunnel: IZLoopbackTunnel
     private let healer: IZAutoHealer
     private let backup: IZBackupManager
+    private let downloader = IZPackageDownloader()
 
     init() {
         let root = IZAppPaths.runtimeRoot
@@ -51,10 +52,12 @@ final class IZAppModel {
     /// Route an inbound link or file.
     func open(_ url: URL) {
         if url.isFileURL {
-            if let destination = IZDeepLink.route(forFileAt: url) {
-                route = destination
-                statusMessage = "Selected \(url.lastPathComponent)."
+            guard let destination = IZDeepLink.route(forFileAt: url) else {
+                statusMessage = "Ignored \(url.lastPathComponent)."
+                return
             }
+            route = destination
+            statusMessage = "Selected \(url.lastPathComponent)."
             return
         }
         guard let link = IZDeepLink(url: url) else {
@@ -116,6 +119,27 @@ final class IZAppModel {
         } catch {
             jitStatus = IZDiagnostics.describe(error)
             statusMessage = jitStatus
+        }
+    }
+
+    /// Download a catalog entry from its source and install it in one step.
+    func downloadAndInstall(_ entry: IZCatalogEntry) async {
+        guard let version = entry.app.latestVersion else {
+            statusMessage = "That entry does not serve a download."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        statusMessage = "Downloading \(entry.app.name) \(version.version)."
+        do {
+            let package = try await downloader.download(version.downloadURL, named: entry.app.packageName)
+            statusMessage = "Installing \(entry.app.name) \(version.version)."
+            let app = try await runtime.install(package: package)
+            applications = await runtime.installedApplications()
+            publishSharedState()
+            statusMessage = "Installed \(app.displayName) \(version.version)."
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
         }
     }
 

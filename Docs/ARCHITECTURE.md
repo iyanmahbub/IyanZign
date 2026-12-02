@@ -110,7 +110,7 @@ access to application internals, no server component, and no stored secret.
 | Path               | Contents                                                                  |
 | ------------------ | ------------------------------------------------------------------------- |
 | `project.yml`      | XcodeGen specification for every target; the project file is generated from it |
-| `IyanZign/`        | Application target: `App/`, `Features/`, `Models/`, `Services/`, `Resources/` |
+| `IyanZign/`        | Application target: `App/`, `Features/` (Discover, Sources, Library, Settings), `Models/`, `Services/`, `Resources/` |
 | `IyanZignCore/`    | Engine framework: `CoreModule.swift`, `CoreBridge.h`, and the seven modules |
 | `IyanZignShared/`  | App Group contract: `AppGroupStore.swift` and `SharedModels.swift`         |
 | `Extensions/`      | `IyanZignWidget/`, `IyanZignIntents/`, `IyanZignTunnel/`, `IyanZignShare/` |
