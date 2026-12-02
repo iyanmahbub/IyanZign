@@ -34,15 +34,28 @@ The commit protocol is mandatory and is verified in continuous integration.
    noreply `user.email` from `git remote get-url origin` (or
    `GITHUB_REPOSITORY_OWNER` in automation); a username or an address is never
    written into a command, a document, or a configuration file.
-3. Commit with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
+3. Commit with a structured message in one command:
+
+   ```sh
+   rm -f .git/hooks/*
+   make identity
+   git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
+   - why it changed
+   - how it was verified"
+   ```
+
+   or `make commit MSG="<type>(<scope>): <summary>" BODY="- what changed\n- why it changed\n- how it was verified"`.
    Never pass `-s`, `--signoff`, `--trailer`, or `-t`.
-4. No commit trailers of any kind: no `Signed-off-by`, no `Co-authored-by`,
-   no `Acked-by`, no `Generated-by`, no other `Token: value` footer. The
-   trailing paragraph of a message must never have that shape.
+4. Message structure, validated by the preflight for every commit and for the
+   pull request description: a Conventional Commit title, a blank line, then
+   two to five concise `- ` bullets explaining what changed and why, and
+   nothing else. No `Signed-off-by`, `Co-authored-by`, `Acked-by`,
+   `Generated-by`, or any other `Token: value` trailer. A breaking change
+   appends `!` to the type and explains the migration in a bullet.
 5. Run `make preflight` (or `python3 Scripts/preflight_check.py`) before every
    push and fix every finding until it exits `0`. The same suite runs in the
-   pull request workflow, rejects any commit in the pull request that carries
-   a trailer, and fails the build on any finding.
+   pull request workflow, validates every commit in the pull request and the
+   description itself, and fails the build on any finding.
 6. Use conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
    `test`, `ci`, `build`, `chore`.
 7. Write messages and comments in strict, idiomatic English.
@@ -91,8 +104,10 @@ attribution anywhere in the repository.
 2. Update `CHANGELOG.md` under `## [Unreleased]` for any user-visible change.
 3. Update `Docs/ARCHITECTURE.md` or `Docs/INSTALLATION.md` when behavior or
    layout changes.
-4. Open the pull request against `main` and complete every section of the
-   template.
+4. Open the pull request against `main` with a Conventional Commit title and
+   a description of two to five concise bullets; `ci-automerge.yml` uses both
+   as the squash commit message when it runs `gh pr merge --squash
+   --delete-branch` after every check is green.
 5. Confirm that the preflight, governance, lint, iOS build, macOS build, and
    test checks are green.
 6. Apply the `auto-merge` label if you want the change squash-merged

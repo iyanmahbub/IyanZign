@@ -37,23 +37,43 @@ this one wins.
    git config user.email "${owner_id:+$owner_id+}$owner@users.noreply.github.com"
    ```
 
-3. Commit exclusively with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
-   Never pass `-s`, `--signoff`, `--trailer`, or `-t`. A commit message is the
-   subject plus optional prose paragraphs and nothing else.
-4. No commit trailers, ever. `Signed-off-by`, `Co-authored-by`, `Acked-by`,
-   `Reviewed-by`, `Generated-by`, and every other `Token: value` footer are
-   prohibited; the trailing paragraph of a message must never have that
-   shape. `Scripts/preflight_check.py` rejects any commit in scope that
-   carries one.
-5. Before every push run `python3 Scripts/preflight_check.py` (or
+3. Commit exclusively with a structured message, in one command, and never
+   with `-s`, `--signoff`, `--trailer`, or `-t`:
+
+   ```sh
+   rm -f .git/hooks/*
+   make identity
+   git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
+   - why it changed
+   - how it was verified"
+   ```
+
+   On a single line the second `-m` takes `$'- what changed\n- why it changed\n- how it was verified'`.
+   The equivalent target is `make commit MSG="<type>(<scope>): <summary>"
+   BODY="- what changed\n- why it changed\n- how it was verified"`.
+4. Message structure (enforced by `Scripts/preflight_check.py` for every
+   commit in scope and for every pull request description): line one is the
+   Conventional Commit title `<type>(<scope>): <summary>`; line two is
+   blank; the body is two to five concise `- ` bullets explaining what
+   changed and why, and nothing else. `Signed-off-by`, `Co-authored-by`,
+   `Acked-by`, `Reviewed-by`, `Generated-by`, and every other
+   `Token: value` trailer are prohibited. A breaking change appends `!` to
+   the type and explains the migration in a bullet.
+5. Pull request descriptions follow the same structure: a Conventional
+   Commit title and two to five bullets. `pull-request.yml` validates the
+   description; `ci-automerge.yml` re-validates it and, once every check is
+   green and the `auto-merge` label is present, runs
+   `gh pr merge --squash --delete-branch` with the title and bullets as the
+   squash commit message, so `main` keeps a linear history of atomic,
+   structured commits.
+6. Before every push run `python3 Scripts/preflight_check.py` (or
    `make preflight`) and fix every finding until it exits `0`. A push with a
    failing preflight is prohibited.
-6. Conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
-   `test`, `ci`, `build`, `chore`. A breaking change appends `!` to the type
-   and a `BREAKING CHANGE:` footer explaining the migration.
-7. Keep history linear. Rebase onto `main` before opening a pull request and
+7. Conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
+   `test`, `ci`, `build`, `chore`.
+8. Keep history linear. Rebase onto `main` before opening a pull request and
    squash-merge once approved.
-8. Commit messages, code comments, and documentation are written in strict,
+9. Commit messages, code comments, and documentation are written in strict,
    idiomatic English.
 
 ## 2a. Dynamic Owner and Repository Identity Rule
@@ -137,13 +157,16 @@ When integrating a core engine from an external source:
 ## 8. Pull Requests and Continuous Integration
 
 - Work on a feature branch, never directly on `main`.
-- Fill in every section of the pull request template.
+- The pull request title is a Conventional Commit title and the description
+  is two to five concise bullets (what changed and why); both are validated
+  by the preflight and become the squash commit message.
 - The `pull-request.yml` workflow (Pull Request) runs the preflight suite,
   governance, lint, iOS build, macOS build, and tests; its status badge is the
   repository health indicator in `README.md`.
 - Required checks: preflight, governance, lint, iOS build, macOS build, tests.
-- Applying the `auto-merge` label enables automatic squash-merge once every
-  required check is green (`ci-automerge.yml`).
+- Applying the `auto-merge` label enables `ci-automerge.yml` to run
+  `gh pr merge --squash --delete-branch` once every check is green and the
+  description passes the structured-message validation.
 - The thirteen workflows are named after their purpose: `_build-and-package`,
   `pull-request`, `ci-diagnostics`, `ci-automerge`, `nightly-snapshot`,
   `release-tag`, `release-attestation`, `pages-deploy`, `core-integration`,

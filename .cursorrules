@@ -30,18 +30,33 @@ COMMIT PROTOCOL (NON-NEGOTIABLE)
    name="$(gh api "users/$owner" --jq .name 2>/dev/null)"
    git config user.name "${name:-$owner}"
    git config user.email "${owner_id:+$owner_id+}$owner@users.noreply.github.com"
-3. Always commit with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
-   Never pass -s, --signoff, --trailer, or -t. A commit message is the subject
-   plus optional prose paragraphs and nothing else.
-4. No commit trailers, ever. Signed-off-by, Co-authored-by, Acked-by,
-   Reviewed-by, Generated-by, and every other `Token: value` footer are
-   prohibited; the trailing paragraph of a message must never have that shape.
-   Scripts/preflight_check.py rejects any commit in scope that carries one.
+3. Always commit with a structured message, in one command, never with -s,
+   --signoff, --trailer, or -t:
+   rm -f .git/hooks/*
+   make identity
+   git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
+   - why it changed
+   - how it was verified"
+   On a single line the second -m takes $'- what changed\n- why it changed\n- how it was verified'.
+   Equivalent target: make commit MSG="<type>(<scope>): <summary>" BODY="- what changed\n- why it changed\n- how it was verified".
+4. Message structure, enforced by Scripts/preflight_check.py for every commit
+   in scope and every pull request description: line one is the Conventional
+   Commit title <type>(<scope>): <summary>; line two is blank; the body is two
+   to five concise `- ` bullets explaining what changed and why, and nothing
+   else. Signed-off-by, Co-authored-by, Acked-by, Reviewed-by, Generated-by,
+   and every other `Token: value` trailer are prohibited. A breaking change
+   appends `!` to the type and explains the migration in a bullet. Pull
+   request descriptions follow the same structure (Conventional title plus two
+   to five bullets); pull-request.yml validates them and ci-automerge.yml
+   re-validates them, then runs `gh pr merge --squash --delete-branch` with the
+   title and bullets as the squash commit message once every check is green,
+   so main keeps a linear history of atomic, structured commits.
 5. Always run `python3 Scripts/preflight_check.py` (or `make preflight`) before
    every push and fix every finding until it exits 0. Pushing with a failing
    preflight is prohibited.
 6. Conventional commit types: feat, fix, perf, refactor, docs, test, ci, build,
-   chore. Breaking changes append `!` and a `BREAKING CHANGE:` footer.
+   chore. Breaking changes append `!` to the type and explain the migration in
+   a bullet.
 7. Keep history linear: rebase onto main, then squash-merge.
 8. Write commit messages, comments, and documentation in strict, idiomatic
    English.
@@ -110,13 +125,15 @@ user data.
 
 PULL REQUESTS AND CONTINUOUS INTEGRATION
 ----------------------------------------
-Work on a feature branch, never directly on main. Fill in every section of the
-pull request template. The pull-request.yml workflow (Pull Request) runs the
+Work on a feature branch, never directly on main. The pull request title is a
+Conventional Commit title and the description is two to five concise bullets;
+both are validated by the preflight and become the squash commit message. The
+pull-request.yml workflow (Pull Request) runs the
 preflight suite, governance, lint, iOS build, macOS build, and tests; its status
 badge is the repository health indicator in README.md. Required checks:
 preflight, governance, lint, iOS build, macOS build, tests. The auto-merge label
-enables automatic squash-merge once every required check is green
-(ci-automerge.yml). The thirteen workflows are named after their purpose:
+lets ci-automerge.yml run `gh pr merge --squash --delete-branch` once every
+check is green and the description passes validation. The thirteen workflows are named after their purpose:
 _build-and-package, pull-request, ci-diagnostics, ci-automerge,
 nightly-snapshot, release-tag, release-attestation, pages-deploy,
 core-integration, catalog-sync, storage-audit, issue-triage, issue-lifecycle.

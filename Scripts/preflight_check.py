@@ -30,11 +30,15 @@ Checks
                    through FOOTPRINT_DENYLIST. Specific external names are
                    never stored in the repository; they are supplied at run
                    time.
-  commits          Every commit in scope carries no trailer of any kind: the
-                   trailing paragraph of the message never contains
-                   `Token: value` lines (Signed-off-by, Co-authored-by,
-                   Acked-by, ...). Commit with `git commit --no-verify -m`,
-                   never with -s, --signoff, --trailer, or -t.
+  commits          Every commit in scope follows the structured message
+                   standard: a Conventional Commit title
+                   (`<type>(<scope>): <summary>`), a blank line, two to five
+                   `- ` bullets, and no trailer of any kind (no
+                   Signed-off-by, Co-authored-by, Acked-by, ...). Commit with
+                   `git commit --no-verify -m "<title>" -m "- bullet..."`,
+                   never with -s, --signoff, --trailer, or -t. The same rule
+                   validates any message text given with --message-file,
+                   which is how pull request descriptions are checked.
   identity         The owner, username, and repository slug are derived, never
                    written down: workflows, AGENTS.md, .cursorrules, Makefile,
                    CONTRIBUTING.md, and Scripts/ contain no literal owner
@@ -48,6 +52,8 @@ Usage:
     python3 Scripts/preflight_check.py --commit-range origin/main..HEAD
     python3 Scripts/preflight_check.py --only yaml_structure,document_links
     python3 Scripts/preflight_check.py --json
+    printf '%s\n\n%s' "$TITLE" "$BODY" > /tmp/description.md
+    python3 Scripts/preflight_check.py --message-file /tmp/description.md
 
 Environment:
     FOOTPRINT_DENYLIST        Comma-separated tokens (external project or
@@ -108,6 +114,11 @@ FOOTPRINT_TOKENS = [
 NOREPLY = re.compile(r"^(?:(?P<id>\d+)\+)?(?P<owner>[A-Za-z0-9-]+)@users\.noreply\.github\.com$")
 EXPRESSION_RE = re.compile(r"\$\{\{(.*?)\}\}", re.S)
 TRAILER_LINE = re.compile(r"^[^\s:]+:[ \t]*\S.*$")
+CONVENTIONAL_TITLE = re.compile(r"^(?P<type>feat|fix|perf|refactor|docs|test|ci|build|chore)(?:\((?P<scope>[^()\s]+)\))?(?P<breaking>!)?: (?P<summary>\S.*)$")
+BULLET_LINE = re.compile(r"^- \S.*$")
+MIN_BULLETS = 2
+MAX_BULLETS = 5
+MAX_TITLE_LENGTH = 100
 KNOWN_TRAILERS = re.compile(
     r"^(?:signed-off-by|co-authored-by|co-developed-by|acked-by|reviewed-by|tested-by|reported-by|"
     r"suggested-by|helped-by|written-by|generated-by|generated-with|improved-by|mentored-by)\b\s*:",
@@ -760,6 +771,44 @@ def trailers_in(message: str) -> List[str]:
     return ordered
 
 
+def message_findings(message: str) -> Tuple[List[str], int]:
+    """Return (problems, bullet count) for a commit or pull request message.
+
+    Standard: line one is a Conventional Commit title, line two is blank,
+    and the body holds two to five `- ` bullets and nothing else; no
+    trailer appears anywhere.
+    """
+    problems: List[str] = []
+    lines = message.strip("\n").split("\n") if message.strip() else [""]
+    title = lines[0]
+    match = CONVENTIONAL_TITLE.match(title)
+    if not match:
+        problems.append(f"title is not a Conventional Commit `<type>(<scope>): <summary>`: {title!r}")
+    elif len(title) > MAX_TITLE_LENGTH:
+        problems.append(f"title has {len(title)} characters; keep it under {MAX_TITLE_LENGTH + 1}")
+    if len(lines) < 2 or lines[1].strip():
+        problems.append("title must be followed by a blank line")
+        body = lines[1:]
+    else:
+        body = lines[2:]
+    while body and not body[-1].strip():
+        body.pop()
+    bullets = [line for line in body if BULLET_LINE.match(line)]
+    if not body:
+        problems.append(f"missing bullet-point body ({MIN_BULLETS}-{MAX_BULLETS} bullets explaining what changed and why)")
+    else:
+        stray = [line for line in body if line.strip() and not BULLET_LINE.match(line)]
+        if stray:
+            problems.append(f"body must contain only `- ` bullet lines; first stray line: {stray[0].strip()[:60]!r}")
+        if not MIN_BULLETS <= len(bullets) <= MAX_BULLETS:
+            problems.append(f"body must hold {MIN_BULLETS}-{MAX_BULLETS} bullets, found {len(bullets)}")
+    trailers = trailers_in(message)
+    if trailers:
+        names = ", ".join(line.split(":", 1)[0].strip() for line in trailers)
+        problems.append(f"trailer(s) present ({names}); commit with `git commit --no-verify -m` and no -s, --signoff, --trailer, or -t")
+    return problems, len(bullets)
+
+
 def check_commit_messages(ctx: Context, check: Check) -> None:
     if not ctx.is_git:
         check.skip("not a Git repository")
@@ -769,10 +818,8 @@ def check_commit_messages(ctx: Context, check: Check) -> None:
         check.skip("no commits in scope")
         return
     for sha, _, _, message in commits:
-        trailers = trailers_in(message)
-        if trailers:
-            summary = "; ".join(line.split(":", 1)[0].strip() for line in trailers)
-            check.fail(f"commit {sha[:7]}: trailer(s) present ({summary}); commit with `git commit --no-verify -m` and no -s, --signoff, --trailer, or -t")
+        for problem in message_findings(message)[0]:
+            check.fail(f"commit {sha[:7]}: {problem}")
     check.note = f"{len(commits)} commit(s) verified"
 
 
@@ -841,7 +888,7 @@ CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
     ("shell_syntax", "Shell run blocks pass bash -n", check_shell_syntax),
     ("document_links", "Relative document links resolve", check_document_links),
     ("footprint", "Zero external and automated-tool footprint", check_footprint),
-    ("commits", "Commit messages carry no trailers", check_commit_messages),
+    ("commits", "Commit messages follow the structured standard", check_commit_messages),
     ("identity", "Repository identity is derived, never hardcoded", check_identity),
     ("hooks", "No active git hooks", check_hooks),
 ]
@@ -878,11 +925,32 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--skip", dest="skip_checks", help="Comma-separated check names to skip")
     parser.add_argument("--json", action="store_true", help="Emit a JSON report")
     parser.add_argument("--quiet", action="store_true", help="Print only failures")
+    parser.add_argument("--message-file", default=None, help="Validate only this message text (a commit message or a pull request description; '-' reads standard input) and exit")
     return parser.parse_args(argv)
+
+
+def validate_message_file(source: str) -> int:
+    """Validate one message text against the structured standard."""
+    text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+    problems, bullets = message_findings(text)
+    label = "standard input" if source == "-" else source
+    if problems:
+        print(f"Message rejected: {label}")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    print(f"Message accepted: {label} (Conventional Commit title, {bullets} bullet(s), no trailers)")
+    return 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv if argv is not None else sys.argv[1:])
+    if args.message_file is not None:
+        try:
+            return validate_message_file(args.message_file)
+        except OSError as exc:
+            print(f"error: cannot read {args.message_file}: {exc}", file=sys.stderr)
+            return 2
     root = args.root.resolve()
     if not root.is_dir():
         print(f"error: {root} is not a directory", file=sys.stderr)

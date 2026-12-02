@@ -76,7 +76,7 @@ IyanZign/
         ├── _build-and-package.yml  # Shared build, test, lint, archive, export, validate
         ├── pull-request.yml        # Preflight, governance, lint, iOS and macOS builds, tests
         ├── ci-diagnostics.yml      # Repairs style failures and re-runs flakes once
-        ├── ci-automerge.yml        # Arms squash auto-merge for labelled pull requests
+        ├── ci-automerge.yml        # Squash-merges labelled pull requests once every check is green
         ├── nightly-snapshot.yml    # Nightly builds with tests and tracking issues
         ├── release-tag.yml         # Tag to signed release with notes and checksums
         ├── release-attestation.yml # Independent verification of published releases
@@ -98,7 +98,7 @@ IyanZign/
 | Xcode           | 16.0    | Compiler, simulators, signing, and archive |
 | Swift toolchain | 6.0     | Swift 6 language mode                      |
 | Python          | 3.11    | Repository scripts                         |
-| Git             | 2.40    | Version control, trailer-free commits      |
+| Git             | 2.40    | Version control, structured commits       |
 | SwiftLint       | 0.57    | Style and concurrency linting              |
 
 ### Clone and verify
@@ -128,15 +128,17 @@ make help       # lists every target
 
 ### Commit discipline
 
-Every commit follows the protocol defined in [`AGENTS.md`](AGENTS.md):
+Every commit follows the protocol defined in [`AGENTS.md`](AGENTS.md): a Conventional Commit title, a blank line, and two to five bullets explaining what changed and why — never a trailer.
 
 ```bash
 rm -f .git/hooks/*
 make identity                                   # user.name and user.email from the origin remote
-git commit --no-verify -m "feat(scope): describe the change"
+git commit --no-verify -m "feat(scope): describe the change" -m "- what changed
+- why it changed
+- how it was verified"
 ```
 
-or equivalently `make commit MSG="feat(scope): describe the change"`. Commit messages carry no trailers of any kind; continuous integration rejects any commit with a `Signed-off-by`, `Co-authored-by`, or other `Token: value` footer.
+or equivalently `make commit MSG="feat(scope): describe the change" BODY="- what changed\n- why it changed\n- how it was verified"`. Pull request descriptions follow the same structure and become the squash commit message through `gh pr merge --squash --delete-branch`, so `main` keeps a linear history of atomic commits.
 
 ## Governance
 

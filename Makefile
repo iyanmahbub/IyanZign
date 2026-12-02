@@ -90,7 +90,7 @@ endef
 # Targets
 # ---------------------------------------------------------------------------
 .PHONY: help setup lint format analyze build build-macos test archive export \
-        validate notes feeds preflight rebrand governance identity commit version clean
+        validate notes feeds preflight rebrand governance identity commit description version clean
 
 help: ## Show every available target
 	@awk 'BEGIN { FS = ":.*##"; printf "\nIyanZign %s (build %s, %s)\n\n", "$(VERSION)", "$(BUILD_NUMBER)", "$(GIT_SHA)" } \
@@ -187,7 +187,7 @@ governance: ## Verify repository governance (version, changelog, hooks, history)
 	@grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
 	@grep -q '^## \[Unreleased\]' CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks cleared"
 	@$(PYTHON) -m compileall -q Scripts && echo "governance: Scripts compile cleanly"
-	@$(PYTHON) Scripts/preflight_check.py --only commits --commit-range HEAD --quiet && echo "governance: no commit trailers in history"
+	@$(PYTHON) Scripts/preflight_check.py --only commits --quiet && echo "governance: structured, trailer-free commit messages"
 	@$(PYTHON) Scripts/preflight_check.py
 	@echo "governance: preflight passed"
 
@@ -201,9 +201,14 @@ identity: ## Derive user.name and the noreply user.email from the origin remote 
 	else git config user.email "$$owner@users.noreply.github.com"; fi
 	@echo "identity: $$(git config user.name) <$$(git config user.email)> derived from origin ($(OWNER))"
 
-commit: identity ## Commit staged changes with the mandated flags — make commit MSG="type(scope): subject"
-	@if [ -z "$(MSG)" ]; then echo 'Usage: make commit MSG="type(scope): subject"'; exit 1; fi
-	git commit --no-verify -m "$(MSG)"
+commit: identity ## Commit staged changes with a structured message — make commit MSG="type(scope): summary" BODY="- what\n- why\n- verified"
+	@if [ -z "$(MSG)" ] || [ -z "$(BODY)" ]; then echo 'usage: make commit MSG="type(scope): summary" BODY="- what changed\n- why it changed\n- how it was verified"'; exit 2; fi
+	@body="$$(printf '%b' '$(BODY)')"; \
+	git commit --no-verify -m "$(MSG)" -m "$$body"
+
+description: ## Validate a commit message or pull request description file — make description FILE=path
+	@test -n "$(FILE)" || { echo 'usage: make description FILE=path'; exit 2; }
+	@$(PYTHON) Scripts/preflight_check.py --message-file "$(FILE)"
 
 version: ## Print the current version
 	@echo $(VERSION)

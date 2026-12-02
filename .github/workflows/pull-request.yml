@@ -11,6 +11,11 @@ on:
   pull_request:
     branches:
       - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
   workflow_dispatch:
 
 permissions:
@@ -88,7 +93,7 @@ jobs:
           print(f"Governance checks passed for version {version}.")
           PY
 
-      - name: Reject commit trailers across the pull request
+      - name: Verify structured commit messages across the pull request
         if: github.event_name == 'pull_request'
         shell: bash
         env:
@@ -97,6 +102,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 Scripts/preflight_check.py --only commits --commit-range "$BASE_SHA..$HEAD_SHA"
+
+      - name: Verify the pull request description
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          description="$RUNNER_TEMP/description.md"
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$description"
+          python3 Scripts/preflight_check.py --message-file "$description"
 
       - name: Compile repository scripts
         run: python3 -m compileall -q Scripts
