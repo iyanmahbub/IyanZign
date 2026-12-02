@@ -7,8 +7,11 @@
 # hygiene that the type system cannot express on its own.
 
 included:
-  - Sources
-  - Core
+  - IyanZign
+  - IyanZignCore
+  - IyanZignShared
+  - IyanZignTests
+  - IyanZignUITests
   - Extensions
   - Tests
 

@@ -6,18 +6,18 @@
 //  Group container.
 //
 
+import IyanZignShared
 import SwiftUI
 import WidgetKit
 
 struct IZWidgetEntry: TimelineEntry {
     let date: Date
-    let applicationCount: Int
-    let isTunnelActive: Bool
+    let snapshot: IZSharedSnapshot
 }
 
 struct IZWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> IZWidgetEntry {
-        IZWidgetEntry(date: Date(), applicationCount: 0, isTunnelActive: false)
+        IZWidgetEntry(date: Date(), snapshot: .empty)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (IZWidgetEntry) -> Void) {
@@ -30,12 +30,7 @@ struct IZWidgetProvider: TimelineProvider {
     }
 
     private func entry() -> IZWidgetEntry {
-        let defaults = UserDefaults(suiteName: "group.com.iyanzign.app")
-        return IZWidgetEntry(
-            date: Date(),
-            applicationCount: defaults?.integer(forKey: "IZRuntimeApplicationCount") ?? 0,
-            isTunnelActive: defaults?.bool(forKey: "IZTunnelActive") ?? false
-        )
+        IZWidgetEntry(date: Date(), snapshot: IZAppGroupStore.read())
     }
 }
 
@@ -49,14 +44,14 @@ struct IZWidgetView: View {
                 Text("IyanZign")
                     .font(.caption.weight(.semibold))
             }
-            Text("\(entry.applicationCount)")
+            Text("\(entry.snapshot.applicationCount)")
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
-            Text(entry.applicationCount == 1 ? "application" : "applications")
+            Text(entry.snapshot.applicationLabel)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Label(
-                entry.isTunnelActive ? "Tunnel active" : "Tunnel stopped",
-                systemImage: entry.isTunnelActive ? "bolt.horizontal.circle" : "bolt.slash"
+                entry.snapshot.tunnelActive ? "Tunnel active" : "Tunnel stopped",
+                systemImage: entry.snapshot.tunnelActive ? "bolt.horizontal.circle" : "bolt.slash"
             )
             .font(.caption2)
             .foregroundStyle(.secondary)

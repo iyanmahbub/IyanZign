@@ -104,7 +104,7 @@ public struct IZX509Certificate: Sendable, Equatable {
                 let pieces = try IZDER.parse(pair.content)
                 guard pieces.count >= 2 else { continue }
                 let identifier = try decodeObjectIdentifier(pieces[0].content)
-                guard let text = pieces[1].stringValue else { continue }
+                guard let text = pieces[1].stringValue() else { continue }
                 values[identifier] = text
             }
         }
@@ -136,7 +136,7 @@ public struct IZX509Certificate: Sendable, Equatable {
     }
 
     private static func decode(time node: IZDERNode) -> Date? {
-        guard let text = node.stringValue else { return nil }
+        guard let text = node.stringValue() else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)

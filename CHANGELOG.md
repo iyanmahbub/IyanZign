@@ -3,6 +3,7 @@
 All notable changes to **IyanZign** will be documented in this file.
 
 ## [Unreleased]
+- Restructured the repository to the target-symmetric layout: `IyanZign/` for the application, `IyanZignCore/` for the engine, `IyanZignShared/` for the App Group contract, and one directory per extension.
 - Integrated the native core engine into `IyanZignCore`: wireless pairing and installation, developer portal client, anisette v3 with live failover, App ID quota recycling, Mach-O signing with CMS and OCSP, permanent CoreTrust export, and `.dylib`/`.deb` injection.
 - Added the virtual runtime for side-by-side installations with isolated containers, defaults, and Keychain groups, plus the loopback packet tunnel and the developer image healer that enables just-in-time compilation in one tap.
 - Added AES-GCM sealed `.izbackup` archives for certificates, credentials, feeds, and application containers, wired into `iyanzign://` deep links and the `.izbackup` document type.

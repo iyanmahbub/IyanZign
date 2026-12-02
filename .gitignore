@@ -22,6 +22,8 @@ Icon?
 Resources/IyanZignInfo.plist
 Resources/IyanZignWidgetInfo.plist
 Resources/IyanZignIntentsInfo.plist
+Resources/IyanZignTunnelInfo.plist
+Resources/IyanZignShareInfo.plist
 build/
 BuildProducts/
 DerivedData/

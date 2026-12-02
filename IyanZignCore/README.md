@@ -1,6 +1,7 @@
-# IyanZign — core engine
+# IyanZignCore — core engine
 
-`IyanZignCore` is the framework every other target links against. It has no
+`IyanZignCore` is the framework every other target links against. `CoreModule.swift`
+exposes its identity and `CoreBridge.h` carries the inline C surface. It has no
 interface of its own: no views, no view models, and no user-facing strings
 beyond diagnostics.
 

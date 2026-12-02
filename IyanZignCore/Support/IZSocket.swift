@@ -74,7 +74,7 @@ public final class IZSocket: @unchecked Sendable {
         }
         lock.withLock { self.connection = connection }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let recorded: IZError? = lock.withLock {
+            let recorded: Error? = lock.withLock {
                 guard let failure else {
                     openWaiter = continuation
                     return nil
@@ -112,7 +112,7 @@ public final class IZSocket: @unchecked Sendable {
             return Data()
         }
         while true {
-            let outcome = lock.withLock { () -> (Data?, IZError?) in
+            let outcome = lock.withLock { () -> (Data?, Error?) in
                 if inbox.count >= count {
                     let slice = Data(inbox.prefix(count))
                     inbox.removeFirst(count)
@@ -133,7 +133,7 @@ public final class IZSocket: @unchecked Sendable {
     /// Read whatever is buffered, waiting for at least one byte.
     public func receiveChunk() async throws -> Data {
         while true {
-            let outcome = lock.withLock { () -> (Data?, IZError?) in
+            let outcome = lock.withLock { () -> (Data?, Error?) in
                 if !inbox.isEmpty {
                     let drained = inbox
                     inbox.removeAll(keepingCapacity: true)
@@ -230,7 +230,7 @@ public final class IZSocket: @unchecked Sendable {
 
     private func awaitData() async throws {
         try await withCheckedThrowingContinuation { (pending: CheckedContinuation<Void, Error>) in
-            let outcome: (IZError?, Bool) = lock.withLock {
+            let outcome: (Error?, Bool) = lock.withLock {
                 if let failure {
                     return (failure, false)
                 }

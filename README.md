@@ -64,21 +64,34 @@ IyanZign/
 │   ├── releases.json         # Release feed, maintained by Scripts/sync_feeds.py
 │   └── assets/
 │       └── logo.svg          # Brand mark
-├── Sources/
-│   └── App/                  # Application layer: entry point, routes, state, screens
-├── Core/                     # IyanZignCore framework
+├── IyanZign/                 # Application target
+│   ├── App/                  # Scene entry point, deep-link routing, root shell
+│   ├── Features/             # Library, device, backup, and settings screens
+│   ├── Models/               # Observable state shared by every screen
+│   ├── Services/             # Engine adapters and container resolution
+│   └── Resources/            # Asset catalog shipped with the application
+├── IyanZignCore/             # Engine framework
+│   ├── CoreModule.swift      # Framework identity
+│   ├── CoreBridge.h          # Inline C surface
 │   ├── Support/              # Errors, diagnostics, binary codec, DER, digests, HTTP, sockets, Keychain
-│   ├── Network/             # Pairing, lockdown, file service, installation, anisette, portal, quotas
+│   ├── Network/              # Pairing, lockdown, file service, installation, anisette, portal, quotas
 │   ├── Signer/               # Mach-O, CodeDirectory, identities, CMS, profiles, OCSP, archives
 │   ├── Runtime/              # Virtual installations, bundle rewriting, isolated defaults and Keychain
 │   ├── Tunnel/               # Loopback packet tunnel, relay, provider
 │   ├── JIT/                  # Developer image mounting, debug server, healer
 │   └── Backup/               # Sealed .izbackup export and import
+├── IyanZignShared/           # App Group contract shared by the app and every extension
+│   ├── AppGroupStore.swift   # Group identifier, snapshot, and share-sheet inbox
+│   └── SharedModels.swift    # Codable, Sendable records that cross a process boundary
 ├── Extensions/
-│   ├── Widget/               # WidgetKit extension
-│   └── Intents/              # App Intents for Shortcuts
-├── Resources/                # Entitlements and generated property lists
-├── Tests/                    # XCTest suites for the core framework
+│   ├── IyanZignWidget/       # WidgetKit extension
+│   ├── IyanZignIntents/      # App Intents for Shortcuts
+│   ├── IyanZignTunnel/       # Packet tunnel provider
+│   └── IyanZignShare/        # Share sheet extension
+├── Resources/
+│   └── Entitlements/         # One property list per signed target
+├── IyanZignTests/            # XCTest suites for the core framework
+├── IyanZignUITests/          # XCUITest launch and tab smoke suite
 ├── Scripts/                  # Repository tooling (Python 3.11+, standard library only)
 │   ├── preflight_check.py    # Every repository policy check, run before every push
 │   ├── rebrand_repo.py       # Rewrites the hosting identity across docs and tooling

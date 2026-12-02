@@ -228,7 +228,7 @@ jobs:
         if: inputs.lint
         run: |
           set -euo pipefail
-          if ! find Sources Core Tests Extensions -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+          if ! find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
             echo "No Swift sources present yet; lint skipped."
             exit 0
           fi

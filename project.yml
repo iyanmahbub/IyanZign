@@ -1,8 +1,9 @@
 # IyanZign project definition.
 #
 # The Xcode project is generated from this file by XcodeGen, so the repository
-# never carries a project file that has to be merged by hand. Every target
-# compiles in the Swift 6 language mode with strict concurrency checking.
+# never carries a project file that has to be merged by hand. Directory names
+# match target names exactly, and every target compiles in the Swift 6 language
+# mode with strict concurrency checking.
 
 name: IyanZign
 
@@ -48,7 +49,9 @@ targets:
     platform: iOS
     supportedDestinations: [iOS, macOS]
     sources:
-      - path: Core
+      - path: IyanZignCore
+        excludes:
+          - "README.md"
     settings:
       base:
         PRODUCT_NAME: IyanZignCore
@@ -56,18 +59,39 @@ targets:
         DEFINES_MODULE: "YES"
         GENERATE_INFOPLIST_FILE: "YES"
         SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: IyanZignCore
+
+  IyanZignShared:
+    type: framework
+    platform: iOS
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: IyanZignShared
+        excludes:
+          - "README.md"
+    settings:
+      base:
+        PRODUCT_NAME: IyanZignShared
+        PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.shared
+        DEFINES_MODULE: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
 
   IyanZign:
     type: application
     platform: iOS
     supportedDestinations: [iOS, macOS]
     sources:
-      - path: Sources
+      - path: IyanZign
         excludes:
           - "README.md"
     dependencies:
       - target: IyanZignCore
+        embed: true
+        codeSign: true
+      - target: IyanZignShared
         embed: true
         codeSign: true
       - target: IyanZignWidget
@@ -75,6 +99,14 @@ targets:
         codeSign: true
         destinationFilters: [iOS]
       - target: IyanZignIntents
+        embed: true
+        codeSign: true
+        destinationFilters: [iOS]
+      - target: IyanZignTunnel
+        embed: true
+        codeSign: true
+        destinationFilters: [iOS]
+      - target: IyanZignShare
         embed: true
         codeSign: true
         destinationFilters: [iOS]
@@ -115,15 +147,15 @@ targets:
       base:
         PRODUCT_NAME: IyanZign
         PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.app
-        CODE_SIGN_ENTITLEMENTS: Resources/IyanZign.entitlements
+        CODE_SIGN_ENTITLEMENTS: Resources/Entitlements/IyanZign.entitlements
 
   IyanZignWidget:
     type: app-extension
     platform: iOS
     sources:
-      - path: Extensions/Widget
+      - path: Extensions/IyanZignWidget
     dependencies:
-      - target: IyanZignCore
+      - target: IyanZignShared
         embed: true
         codeSign: true
     info:
@@ -140,15 +172,18 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.app.widget
         SKIP_INSTALL: "YES"
         APPLICATION_EXTENSION_API_ONLY: "YES"
-        CODE_SIGN_ENTITLEMENTS: Resources/IyanZignWidget.entitlements
+        CODE_SIGN_ENTITLEMENTS: Resources/Entitlements/IyanZignWidget.entitlements
 
   IyanZignIntents:
     type: app-extension
     platform: iOS
     sources:
-      - path: Extensions/Intents
+      - path: Extensions/IyanZignIntents
     dependencies:
       - target: IyanZignCore
+        embed: true
+        codeSign: true
+      - target: IyanZignShared
         embed: true
         codeSign: true
     info:
@@ -165,16 +200,77 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.app.intents
         SKIP_INSTALL: "YES"
         APPLICATION_EXTENSION_API_ONLY: "YES"
-        CODE_SIGN_ENTITLEMENTS: Resources/IyanZignIntents.entitlements
+        CODE_SIGN_ENTITLEMENTS: Resources/Entitlements/IyanZignIntents.entitlements
+
+  IyanZignTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/IyanZignTunnel
+    dependencies:
+      - target: IyanZignCore
+        embed: true
+        codeSign: true
+      - target: IyanZignShared
+        embed: true
+        codeSign: true
+    info:
+      path: Resources/IyanZignTunnelInfo.plist
+      properties:
+        CFBundleDisplayName: IyanZign Tunnel
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).IZTunnelProvider
+    settings:
+      base:
+        PRODUCT_NAME: IyanZignTunnel
+        PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.app.tunnel
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_ENTITLEMENTS: Resources/Entitlements/IyanZignTunnel.entitlements
+
+  IyanZignShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/IyanZignShare
+    dependencies:
+      - target: IyanZignShared
+        embed: true
+        codeSign: true
+    info:
+      path: Resources/IyanZignShareInfo.plist
+      properties:
+        CFBundleDisplayName: IyanZign Share
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).IZShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 4
+    settings:
+      base:
+        PRODUCT_NAME: IyanZignShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.app.share
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_ENTITLEMENTS: Resources/Entitlements/IyanZignShare.entitlements
 
   IyanZignTests:
     type: bundle.unit-test
     platform: iOS
     supportedDestinations: [iOS, macOS]
     sources:
-      - path: Tests
+      - path: IyanZignTests
     dependencies:
       - target: IyanZignCore
+        embed: true
+        codeSign: true
+      - target: IyanZignShared
         embed: true
         codeSign: true
     settings:
@@ -183,12 +279,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.tests
         GENERATE_INFOPLIST_FILE: "YES"
 
+  IyanZignUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: IyanZignUITests
+    dependencies:
+      - target: IyanZign
+    settings:
+      base:
+        PRODUCT_NAME: IyanZignUITests
+        PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: IyanZign
+
 schemes:
   IyanZign:
     build:
       targets:
         IyanZign: all
         IyanZignTests: [test]
+        IyanZignUITests: [test]
     run:
       config: Debug
     test:
@@ -206,7 +317,17 @@ schemes:
     build:
       targets:
         IyanZignCore: all
+        IyanZignShared: all
     run:
       config: Debug
     archive:
       config: Release
+  IyanZignUITests:
+    build:
+      targets:
+        IyanZign: all
+        IyanZignUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - IyanZignUITests

@@ -1,0 +1,149 @@
+//
+//  AppGroupStore.swift
+//  IyanZignShared
+//
+//  Storage in the shared container. The application owns writes; every other
+//  surface reads. Nothing here holds state, so the type stays safe to call from
+//  any isolation domain.
+//
+
+import Foundation
+
+/// Names of the App Group and the locations inside it.
+public enum IZAppGroup {
+    /// Group identifier declared by every target's entitlements.
+    public static let identifier = "group.com.iyanzign.app"
+
+    /// Shared container, when the entitlement is present.
+    public static var containerURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    }
+
+    /// Whether the process can reach the shared container.
+    public static var isAvailable: Bool {
+        containerURL != nil
+    }
+
+    /// Defaults suite backed by the shared container.
+    public static var defaults: UserDefaults? {
+        UserDefaults(suiteName: identifier)
+    }
+
+    /// A directory inside the container, created on demand.
+    public static func directory(_ name: String) -> URL? {
+        guard let containerURL else { return nil }
+        let url = containerURL.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}
+
+/// Reads and writes the shared snapshot and the share-sheet inbox.
+public enum IZAppGroupStore {
+    /// Defaults key that carries the encoded snapshot.
+    public static let snapshotKey = "IZSharedSnapshot"
+    /// Defaults key that carries the encoded inbox.
+    public static let inboxKey = "IZSharedInbox"
+    /// Directory that holds packages delivered by the share sheet.
+    public static let inboxDirectoryName = "Inbox"
+
+    /// Publish `snapshot` for the other processes.
+    @discardableResult
+    public static func publish(_ snapshot: IZSharedSnapshot) -> Bool {
+        guard let defaults = IZAppGroup.defaults,
+              let encoded = try? JSONEncoder.shared.encode(snapshot) else {
+            return false
+        }
+        defaults.set(encoded, forKey: snapshotKey)
+        // Scalar mirrors keep older widget builds readable.
+        defaults.set(snapshot.applicationCount, forKey: "IZRuntimeApplicationCount")
+        defaults.set(snapshot.tunnelActive, forKey: "IZTunnelActive")
+        return true
+    }
+
+    /// Read the snapshot, falling back to the scalar mirrors.
+    public static func read() -> IZSharedSnapshot {
+        guard let defaults = IZAppGroup.defaults else { return .empty }
+        if let data = defaults.data(forKey: snapshotKey),
+           let snapshot = try? JSONDecoder.shared.decode(IZSharedSnapshot.self, from: data) {
+            return snapshot
+        }
+        return IZSharedSnapshot(
+            applicationCount: defaults.integer(forKey: "IZRuntimeApplicationCount"),
+            tunnelActive: defaults.bool(forKey: "IZTunnelActive")
+        )
+    }
+
+    /// Deliver `url` into the shared inbox and return the record describing it.
+    public static func deposit(fileAt url: URL) throws -> IZSharedInboxItem {
+        guard let destination = IZAppGroup.directory(inboxDirectoryName) else {
+            throw IZSharedError.containerUnavailable
+        }
+        let target = destination.appendingPathComponent(url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: target.path) {
+            try FileManager.default.removeItem(at: target)
+        }
+        try FileManager.default.copyItem(at: url, to: target)
+        let item = IZSharedInboxItem(
+            fileName: target.lastPathComponent,
+            relativePath: "\(inboxDirectoryName)/\(target.lastPathComponent)"
+        )
+        append(item)
+        return item
+    }
+
+    /// Every package the share sheet has delivered, newest first.
+    public static func inbox() -> [IZSharedInboxItem] {
+        guard let defaults = IZAppGroup.defaults,
+              let data = defaults.data(forKey: inboxKey),
+              let items = try? JSONDecoder.shared.decode([IZSharedInboxItem].self, from: data) else {
+            return []
+        }
+        return items.sorted { $0.receivedAt > $1.receivedAt }
+    }
+
+    /// Remove every delivered package.
+    public static func clearInbox() {
+        guard let defaults = IZAppGroup.defaults else { return }
+        for item in inbox() {
+            if let containerURL = IZAppGroup.containerURL {
+                try? FileManager.default.removeItem(at: containerURL.appendingPathComponent(item.relativePath))
+            }
+        }
+        defaults.removeObject(forKey: inboxKey)
+    }
+
+    private static func append(_ item: IZSharedInboxItem) {
+        guard let defaults = IZAppGroup.defaults else { return }
+        var items = inbox()
+        items.insert(item, at: 0)
+        guard let encoded = try? JSONEncoder.shared.encode(Array(items.prefix(20))) else { return }
+        defaults.set(encoded, forKey: inboxKey)
+    }
+}
+
+/// Failures the shared layer reports to its callers.
+public enum IZSharedError: Error, Sendable, Equatable {
+    /// The App Group container is not reachable from this process.
+    case containerUnavailable
+    /// A delivered file could not be copied into the container.
+    case copyFailed(String)
+}
+
+extension JSONEncoder {
+    /// Encoder configured for the values in this module.
+    static let shared: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+}
+
+extension JSONDecoder {
+    /// Decoder configured for the values in this module.
+    static let shared: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+}

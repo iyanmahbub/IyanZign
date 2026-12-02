@@ -36,7 +36,7 @@ concurrency:
 env:
   SOURCE_REPOSITORY: ${{ inputs.source_repository || vars.CORE_SOURCE_REPOSITORY }}
   SOURCE_REF: ${{ inputs.source_ref || vars.CORE_SOURCE_REF || 'main' }}
-  TARGET_DIR: ${{ vars.CORE_TARGET_DIR || 'Core' }}
+  TARGET_DIR: ${{ vars.CORE_TARGET_DIR || 'IyanZignCore' }}
   SOURCE_SUBDIR: ${{ vars.CORE_SOURCE_SUBDIR }}
   IDENTIFIER_MAP: ${{ vars.CORE_IDENTIFIER_MAP_JSON }}
   DRY_RUN: ${{ inputs.dry_run }}

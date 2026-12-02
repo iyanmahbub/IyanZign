@@ -9,6 +9,7 @@
 
 import Foundation
 import IyanZignCore
+import IyanZignShared
 import Observation
 import SwiftUI
 
@@ -66,11 +67,12 @@ final class IZAppModel {
         }
     }
 
-    /// Reload the library.
+    /// Reload the library and publish the result to the shared container.
     func refresh() async {
         isBusy = true
         defer { isBusy = false }
         applications = await runtime.installedApplications()
+        publishSharedState()
         statusMessage = applications.isEmpty
             ? "No applications are installed in the virtual runtime yet."
             : "\(applications.count) application(s) in the virtual runtime."
@@ -83,6 +85,7 @@ final class IZAppModel {
         do {
             try await tunnel.start()
             tunnelActive = true
+            publishSharedState()
             statusMessage = "Tunnel started."
         } catch {
             tunnelActive = false
@@ -94,6 +97,7 @@ final class IZAppModel {
     func stopTunnel() async {
         await tunnel.stop()
         tunnelActive = false
+        publishSharedState()
         statusMessage = "Tunnel stopped."
     }
 
@@ -122,6 +126,7 @@ final class IZAppModel {
         do {
             let app = try await runtime.install(package: package)
             applications = await runtime.installedApplications()
+            publishSharedState()
             statusMessage = "Installed \(app.displayName)."
         } catch {
             statusMessage = IZDiagnostics.describe(error)
@@ -135,6 +140,7 @@ final class IZAppModel {
         do {
             try await runtime.remove(app)
             applications = await runtime.installedApplications()
+            publishSharedState()
             statusMessage = "Removed \(app.displayName)."
         } catch {
             statusMessage = IZDiagnostics.describe(error)
@@ -158,25 +164,14 @@ final class IZAppModel {
             statusMessage = IZDiagnostics.describe(error)
         }
     }
-}
 
-/// Image mounter the interface uses before a paired device link exists. The
-/// engine swaps in the paired implementation as soon as a device is available.
-private struct IZUnpairedImageMounter: IZDeveloperDiskImageMounting {
-    func mountImage(for device: IZJITDevice) async throws -> String {
-        throw IZError.notFound("no developer image is staged for \(device.name)")
+    // MARK: - Private
+
+    /// Mirror the state the extensions read.
+    private func publishSharedState() {
+        IZSharedStatePublisher.publish(
+            applicationCount: applications.count,
+            tunnelActive: tunnelActive
+        )
     }
-
-    func isImageMounted(for device: IZJITDevice) async -> Bool {
-        false
-    }
-}
-
-/// Debug server attacher the interface uses before a paired device link exists.
-private struct IZUnpairedDebugAttacher: IZDebugServerAttaching {
-    func attach(to target: IZJITTarget) async throws -> Int {
-        throw IZError.notFound("the debug server is unreachable for \(target.bundleIdentifier)")
-    }
-
-    func detach(processIdentifier: Int) async {}
 }

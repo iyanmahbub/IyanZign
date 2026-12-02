@@ -98,6 +98,13 @@ DEFAULT_SCOPE_GLOBS = [
     ".github/ISSUE_TEMPLATE/*.yml",
     "Scripts/*.py",
     "Docs/**/*",
+    "IyanZign/**/*.md",
+    "IyanZignCore/**/*.md",
+    "IyanZignShared/**/*.md",
+    "IyanZignTests/**/*.md",
+    "IyanZignUITests/**/*.md",
+    "Extensions/**/*.md",
+    "Resources/**/*.md",
 ]
 IGNORED_DIRECTORIES = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
 GITHUB_REFERENCE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)

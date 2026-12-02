@@ -2,22 +2,24 @@
 //  IZAppPaths.swift
 //  IyanZign
 //
-//  Shared locations. The application and the widget read the same App Group
-//  container, so a value written by one is immediately visible to the other.
+//  Locations the application uses. The paths come from the shared module so the
+//  application, the widget, and the extensions resolve the same container.
 //
 
 import Foundation
-import IyanZignCore
+import IyanZignShared
 
 /// Locations the application uses.
 enum IZAppPaths {
-    /// App Group shared by the application, the widget, and the intents runner.
-    static let appGroup = "group.com.iyanzign.app"
+    /// App Group shared by the application and every extension.
+    static var appGroup: String {
+        IZAppGroup.identifier
+    }
 
     /// Shared container, falling back to application support when the group is
     /// unavailable (a build without the entitlement still runs).
     static var containerRoot: URL {
-        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+        if let url = IZAppGroup.containerURL {
             return url
         }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -35,9 +37,14 @@ enum IZAppPaths {
         containerRoot.appendingPathComponent("Backups", isDirectory: true)
     }
 
+    /// Directory that holds packages delivered by the share sheet.
+    static var inboxDirectory: URL {
+        containerRoot.appendingPathComponent(IZAppGroupStore.inboxDirectoryName, isDirectory: true)
+    }
+
     /// One-line description of where state lives.
     static var summary: String {
-        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil {
+        if IZAppGroup.isAvailable {
             return "Ready. Shared container \(appGroup) is available."
         }
         return "Ready. Shared container is unavailable; state is kept locally."
@@ -45,6 +52,6 @@ enum IZAppPaths {
 
     /// Whether the shared container is present.
     static var sharesContainer: Bool {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
+        IZAppGroup.isAvailable
     }
 }

@@ -2,9 +2,12 @@
 
 | Directory | Target | Purpose |
 | --- | --- | --- |
-| `Widget/` | `IyanZignWidget` | A small WidgetKit extension showing the number of installed applications and whether the tunnel is running. Values are read from the Application Group and shared through `IyanZignCore`'s runtime types. |
-| `Intents/` | `IyanZignIntents` | App Intents so Shortcuts can sign a package or enable just-in-time compilation without opening the app. |
+| `IyanZignWidget/` | `IyanZignWidget` | WidgetKit extension showing the installed application count and the tunnel state, read from the App Group through `IyanZignShared`. |
+| `IyanZignIntents/` | `IyanZignIntents` | App Intents so Shortcuts can sign a package or enable just-in-time compilation without opening the app. |
+| `IyanZignTunnel/` | `IyanZignTunnel` | Packet tunnel provider. The principal class subclasses the engine's tunnel and is started by `NETunnelProviderManager`. |
+| `IyanZignShare/` | `IyanZignShare` | Share sheet extension that copies a shared package into the App Group inbox. |
 
-Both extensions link `IyanZignCore` and are embedded into the application bundle
-by `project.yml`. They are built with `APPLICATION_EXTENSION_API_ONLY`, so they
-may only call API that Apple marks as extension-safe.
+Each extension links `IyanZignShared` and, where it needs the engine, links
+`IyanZignCore`. Every target is built with `APPLICATION_EXTENSION_API_ONLY`, so
+it may only call API that Apple marks as extension-safe, and each one carries its
+own entitlements under `Resources/Entitlements/`.

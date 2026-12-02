@@ -68,7 +68,7 @@ XCODEBUILD_FLAGS    := -quiet \
                        PRODUCT_BUNDLE_IDENTIFIER=$(BUNDLE_ID)
 
 PYTHON              ?= python3
-SWIFT_SOURCES       := $(shell find Sources Core Tests Extensions -name '*.swift' 2>/dev/null | head -n 1)
+SWIFT_SOURCES       := $(shell find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' 2>/dev/null | head -n 1)
 
 # Guard printed when a build target is invoked before the Xcode project exists.
 define require_xcode
@@ -129,7 +129,7 @@ format: ## Apply automatic style fixes with SwiftLint and swift-format
 	$(require_swiftlint)
 	swiftlint --fix --quiet
 	@if command -v swift-format >/dev/null 2>&1; then \
-		find Sources Core Tests Extensions -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
+		find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
 	fi
 
 analyze: project ## Run the static analyzer over every target

@@ -12,7 +12,7 @@ import Foundation
 @preconcurrency import NetworkExtension
 
 /// Packet tunnel that publishes a loopback service to the device.
-public final class IZLoopbackTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
+open class IZLoopbackTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     // The provider is driven by the system on its own queue; the relay is the
     // only shared state and it guards every field with a lock.
     private var relay: IZLoopbackRelay?
