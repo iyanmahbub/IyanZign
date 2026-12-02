@@ -10,6 +10,8 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 struct IZSourceExportSheet: View {
@@ -51,6 +53,9 @@ struct IZSourceExportSheet: View {
     private func copyToPasteboard() {
         #if os(iOS)
         UIPasteboard.general.string = text
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
         #endif
     }
 }

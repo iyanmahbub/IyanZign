@@ -80,16 +80,20 @@ public struct IZDeepLink: Sendable, Equatable {
         guard url.scheme?.lowercased() == Self.scheme else { return nil }
         let host = (url.host() ?? "").lowercased()
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            items.first { $0.name == name }?.value.flatMap(URL.init(string:))
+        func queryValue(_ name: String) -> String? {
+            items.first { $0.name == name }?.value
+        }
+        func queryURL(_ name: String) -> URL? {
+            guard let raw = queryValue(name) else { return nil }
+            return URL(string: raw)
         }
         switch host {
         case "install", "ipa":
             route = .library
-            payloadURL = value("url")
+            payloadURL = queryURL("url")
         case "source", "sources", "feed":
             route = .sources
-            payloadURL = value("url")
+            payloadURL = queryURL("url")
         case "device", "tunnel", "jit":
             route = .device
             payloadURL = nil
@@ -101,15 +105,15 @@ public struct IZDeepLink: Sendable, Equatable {
             payloadURL = nil
         case "discover":
             route = .discover
-            payloadURL = value("url")
+            payloadURL = queryURL("url")
         case "library", "apps", "signed":
             route = .library
-            payloadURL = value("url")
+            payloadURL = queryURL("url")
         default:
             route = .discover
-            payloadURL = value("url")
+            payloadURL = queryURL("url")
         }
-        bundleIdentifier = items.first { $0.name == "bundle" }?.value
+        bundleIdentifier = queryValue("bundle")
     }
 
     /// What the link asks for, in the form the router acts on.

@@ -15,6 +15,7 @@ struct IZDiscoverView: View {
     private var catalog
     @Environment(IZAppModel.self)
     private var model
+    @State private var query = ""
 
     private let columns = [GridItem(.adaptive(minimum: 148), spacing: 16)]
 
@@ -37,7 +38,10 @@ struct IZDiscoverView: View {
                 IZDiscoverDetailView(entry: entry)
             }
         }
-        .searchable(text: $catalog.searchText, prompt: "Search applications and developers")
+        .searchable(text: $query, prompt: "Search applications and developers")
+        .onChange(of: query) { _, value in
+            catalog.searchText = value
+        }
         .refreshable {
             await catalog.refresh()
         }

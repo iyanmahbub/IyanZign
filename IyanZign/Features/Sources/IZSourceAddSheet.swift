@@ -22,7 +22,6 @@ struct IZSourceAddSheet: View {
             Form {
                 Section("Source address") {
                     TextField("https://example.com/apps.json", text: $address)
-                        .textContentType(.URL)
                         .autocorrectionDisabled()
                         .labelsHidden()
                 }
