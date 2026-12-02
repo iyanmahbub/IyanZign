@@ -232,8 +232,7 @@ struct HomeCommandCenterView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder
-    private var updatesCard: some View {
+    @ViewBuilder private var updatesCard: some View {
         let updates = model.availableUpdates(in: catalog.catalog)
         if !updates.isEmpty {
             VStack(alignment: .leading, spacing: 10) {

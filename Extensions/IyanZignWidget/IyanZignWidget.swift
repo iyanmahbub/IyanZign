@@ -58,8 +58,7 @@ struct IZWidgetView: View {
             .widgetURL(URL(string: "iyanzign://home"))
     }
 
-    @ViewBuilder
-    private var content: some View {
+    @ViewBuilder private var content: some View {
         switch family {
         case .systemMedium:
             HStack(alignment: .top, spacing: 18) {

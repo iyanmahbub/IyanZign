@@ -265,7 +265,6 @@ extension IZAppModel {
         signedRecords.append(record)
     }
 
-
     /// Re-sign every retained package that expires within 48 hours.
     func renewAll() async {
         let expiring = signedRecords.filter(\.isExpiringSoon)

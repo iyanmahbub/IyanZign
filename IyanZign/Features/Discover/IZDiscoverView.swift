@@ -17,7 +17,8 @@ struct IZDiscoverView: View {
     private var model
     @State private var query = ""
     @State private var isEditingOrder = false
-    @AppStorage("IZDiscoverSectionOrder") private var storedOrder = "featured,new,recent,news"
+    @AppStorage("IZDiscoverSectionOrder")
+    private var storedOrder = "featured,new,recent,news"
 
     private let columns = [GridItem(.adaptive(minimum: 148), spacing: 16)]
 
@@ -303,7 +304,8 @@ struct IZIconView: View {
 /// Reorder the Discover sections. The order is stored as a comma list.
 private struct IZDiscoverOrderEditor: View {
     @Binding var order: String
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     private var items: [String] {
         order.split(separator: ",").map(String.init)

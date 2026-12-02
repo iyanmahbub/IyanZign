@@ -285,7 +285,6 @@ final class IZAppModel {
         }
     }
 
-
     /// Download a resolved package and place it in the signing tray.
     func downloadDirectPackage(_ url: URL) async {
         isBusy = true

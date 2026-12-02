@@ -48,7 +48,11 @@ final class IZLocalHTTPServer {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let parameters = NWParameters.tcp
             parameters.allowLocalEndpointReuse = true
-            let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
+            guard let endpoint = NWEndpoint.Port(rawValue: port) else {
+                lastError = "Port \(port) is not usable."
+                return
+            }
+            let listener = try NWListener(using: parameters, on: endpoint)
             self.listener = listener
             self.port = port
             listener.stateUpdateHandler = { [weak self] state in
@@ -151,7 +155,7 @@ final class IZLocalHTTPServer {
     }
 
     private func respond(to data: Data, on connection: NWConnection) {
-        guard let request = String(data: data.prefix(8_192), encoding: .utf8) else {
+        guard let request = String(data: data.prefix(8192), encoding: .utf8) else {
             connection.cancel()
             return
         }
