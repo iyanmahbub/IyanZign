@@ -1,0 +1,79 @@
+# Repository text handling for IyanZign.
+#
+# Every text file is normalised to LF on commit and checked out natively so the
+# codebase renders identically on macOS build hosts and Linux CI runners.
+
+*                                 text=auto eol=lf
+
+# Source and configuration
+*.swift                           text eol=lf
+*.m                               text eol=lf
+*.mm                              text eol=lf
+*.h                               text eol=lf
+*.metal                           text eol=lf
+*.py                              text eol=lf
+*.sh                              text eol=lf
+*.yml                             text eol=lf
+*.yaml                            text eol=lf
+*.json                            text eol=lf
+*.xml                             text eol=lf
+*.plist                           text eol=lf
+*.md                              text eol=lf
+*.svg                             text eol=lf
+*.xcconfig                        text eol=lf
+*.xcscheme                        text eol=lf
+*.xctestplan                      text eol=lf
+*.entitlements                    text eol=lf
+*.strings                         text eol=lf
+*.stringsdict                     text eol=lf
+Makefile                          text eol=lf
+VERSION                           text eol=lf
+.cursorrules                      text eol=lf
+.gitignore                        text eol=lf
+.gitattributes                    text eol=lf
+.swiftlint.yml                    text eol=lf
+
+# Xcode project files: keep LF and never fail a merge on project ordering.
+*.pbxproj                         text eol=lf merge=union linguist-generated=true
+*.xccheckout                      text eol=lf
+
+# Binary assets and build products
+*.png                             binary
+*.jpg                             binary
+*.jpeg                            binary
+*.gif                             binary
+*.webp                            binary
+*.heic                            binary
+*.icns                            binary
+*.ico                             binary
+*.pdf                             binary
+*.ttf                             binary
+*.otf                             binary
+*.woff                            binary
+*.woff2                           binary
+*.car                             binary
+*.ipa                             binary
+*.zip                             binary
+*.dmg                             binary
+*.pkg                             binary
+*.app                             binary
+*.xcarchive                       binary
+*.dsym                            binary
+*.mobileprovision                 binary
+*.provisionprofile                binary
+*.cer                             binary
+*.der                             binary
+*.p12                             binary
+*.p8                              binary
+*.pem                             binary
+*.keychain-db                     binary
+*.xcuserstate                     binary
+*.hmap                            binary
+
+# Generated lock files
+Package.resolved                  linguist-generated=true
+*.lock                            linguist-generated=true
+
+# Source archives omit hosting-specific configuration.
+.github                           export-ignore
+.cursorrules                      export-ignore

@@ -1,0 +1,71 @@
+name: Pages Deploy
+# Publishes the Docs directory as the project site. The release feed is
+# regenerated from live release data at build time so the site never serves
+# stale version information.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Docs/**"
+      - "README.md"
+      - "VERSION"
+      - "CHANGELOG.md"
+      - "Scripts/sync_feeds.py"
+      - ".github/workflows/pages-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+
+      - name: Regenerate the release feed
+        shell: bash
+        env:
+          FEED_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 Scripts/sync_feeds.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --token "$FEED_TOKEN" \
+            --docs-dir Docs \
+            --limit 20
+          python3 -c 'import json; json.load(open("Docs/releases.json", encoding="utf-8")); print("releases.json is valid JSON")'
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/appcast.xml"); print("appcast.xml is well-formed XML")'
+
+      - name: Configure site
+        uses: actions/configure-pages@v5
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: Docs
+
+  deploy:
+    name: Deploy site
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

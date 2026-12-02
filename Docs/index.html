@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IyanZign</title>
+  <meta name="description" content="IyanZign — a precision-crafted native application for Apple platforms.">
+  <meta name="repository" content="iyanmahbub/IyanZign">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #09090b;
+      --surface: #18181b;
+      --border: #27272a;
+      --text: #f8fafc;
+      --muted: #a1a1aa;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 24px;
+    }
+    main { max-width: 720px; width: 100%; text-align: center; }
+    .mark { width: 112px; height: 112px; display: block; margin: 0 auto 24px; border-radius: 24px; }
+    h1 { font-size: 40px; line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.02em; font-weight: 700; }
+    .tagline { color: var(--muted); margin: 0 0 8px; font-size: 18px; }
+    .meta { color: var(--muted); margin: 0 0 32px; font-size: 14px; }
+    .meta a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--border); }
+    .meta a:hover { color: var(--text); border-color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 40px; }
+    nav a {
+      color: var(--text);
+      text-decoration: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-weight: 500;
+      transition: border-color 150ms ease, transform 150ms ease;
+    }
+    nav a:hover { border-color: var(--accent); transform: translateY(-1px); }
+    section { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px 28px; margin-bottom: 20px; }
+    section h2 { margin: 0 0 10px; font-size: 18px; }
+    section p, section li { color: var(--muted); margin: 0; }
+    section ul { margin: 0; padding-left: 20px; }
+    section a { color: var(--text); }
+    code { background: #09090b; border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 13px; }
+    footer { color: var(--muted); font-size: 13px; margin-top: 24px; text-align: center; }
+    @media (max-width: 520px) {
+      h1 { font-size: 32px; }
+      section { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="mark" src="assets/logo.svg" alt="IyanZign" width="112" height="112">
+    <h1>IyanZign</h1>
+    <p class="tagline">A precision-crafted native application for Apple platforms.</p>
+    <p class="meta">
+      Version <a href="releases.json">0.1.0</a> ·
+      Bundle <code>com.iyanzign.app</code> ·
+      Scheme <code>iyanzign://</code>
+    </p>
+
+    <nav aria-label="Primary">
+      <a href="https://github.com/iyanmahbub/IyanZign">Source</a>
+      <a href="https://github.com/iyanmahbub/IyanZign/releases">Releases</a>
+      <a href="https://github.com/iyanmahbub/IyanZign/blob/main/Docs/INSTALLATION.md">Installation</a>
+      <a href="https://github.com/iyanmahbub/IyanZign/blob/main/Docs/ARCHITECTURE.md">Architecture</a>
+    </nav>
+
+    <section aria-labelledby="about">
+      <h2 id="about">About</h2>
+      <p>
+        IyanZign is built from first principles in Swift 6 with a strict concurrency model and an
+        automated path from commit to signed release. It is designed, developed, and maintained by
+        one independent engineer and released as free software under the GNU GPL-3.0.
+      </p>
+    </section>
+
+    <section aria-labelledby="feeds">
+      <h2 id="feeds">Release feeds</h2>
+      <ul>
+        <li><a href="releases.json">releases.json</a> — machine-readable release metadata</li>
+        <li><a href="appcast.xml">appcast.xml</a> — Atom update feed used by in-app update checks</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="status">
+      <h2 id="status">Development status</h2>
+      <ul>
+        <li>Step 1 complete: governance, brand identity, and continuous integration pipelines</li>
+        <li>Step 2 in progress: Swift 6 application targets for iOS, iPadOS, and macOS</li>
+        <li>Step 3 planned: core engine module integration</li>
+      </ul>
+    </section>
+
+    <footer>
+      © 2026 Iyan Mahbub · Independent project, not affiliated with Apple Inc. ·
+      <a href="https://github.com/iyanmahbub/IyanZign/blob/main/LICENSE">GPL-3.0</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,187 @@
+# IyanZign SwiftLint configuration.
+#
+# The project compiles in the Swift 6 language mode with strict concurrency
+# checking enabled at the compiler level (SWIFT_STRICT_CONCURRENCY = complete,
+# with upcoming concurrency features enabled per target). The rules below
+# complement the compiler: they police style, API usage, and concurrency
+# hygiene that the type system cannot express on its own.
+
+included:
+  - IyanZign
+  - Core
+  - Tests
+
+excluded:
+  - .build
+  - .git
+  - .github
+  - Docs
+  - Scripts
+  - build
+  - DerivedData
+
+# Swift 6 language mode: isolation, sendability, and region-based analysis
+# rules are evaluated with Swift 6 semantics.
+swift_version: "6.0"
+
+reporter: "xcode"
+
+opt_in_rules:
+  - attributes
+  - closure_parameter_position
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - empty_count
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - last_where
+  - lower_acl_than_parent
+  - modifier_order
+  - number_separator
+  - object_literal
+  - operator_usage_whitespace
+  - overridden_super_call
+  - override_in_extension
+  - prefixed_toplevel_constant
+  - private_action
+  - private_outlet
+  - prohibited_super_call
+  - redundant_nil_coalescing
+  - redundant_type_annotation
+  - sorted_imports
+  - strict_file_private
+  - toggle_bool
+  - unavailable_function
+  - unneeded_parentheses_in_closure_argument
+  - vertical_parameter_alignment_on_call
+  - yoda_condition
+
+analyzer_rules:
+  - explicit_self
+  - unused_import
+
+disabled_rules:
+  - todo
+  - multiple_closures_with_trailing_closure
+
+# Rules escalated to errors: unsafe casts, forced unwraps, and forced tries
+# never belong in shipping code.
+force_cast: error
+force_try: error
+force_unwrapping: error
+
+custom_rules:
+  no_print_statements:
+    name: "No print statements"
+    regex: '^\s*print\('
+    message: "Use the project logging facility instead of print(_:)."
+    severity: error
+  no_unstructured_detached_tasks:
+    name: "No unstructured detached tasks"
+    regex: 'Task\.detached'
+    message: "Prefer structured concurrency (child tasks, actors, task groups) over detached tasks."
+    severity: warning
+  no_synchronous_dispatch:
+    name: "No synchronous dispatch barriers"
+    regex: 'DispatchQueue\.[A-Za-z.()]+\.sync\b|\.sync\s*\{'
+    message: "Synchronous dispatch can deadlock under Swift 6 isolation; use an actor hop or an async call instead."
+    severity: warning
+  nonisolated_unsafe_requires_justification:
+    name: "nonisolated(unsafe) requires justification"
+    regex: 'nonisolated\(unsafe\)'
+    message: "Prefer Sendable isolation; nonisolated(unsafe) must carry a trailing justification comment."
+    severity: warning
+
+attributes:
+  always_on_same_line:
+    - "@IBOutlet"
+    - "@IBAction"
+    - "@IBOutletCollection"
+    - "@NSManaged"
+    - "@objc"
+
+identifier_name:
+  min_length: 1
+  max_length: 50
+  excluded:
+    - id
+    - x
+    - y
+    - dx
+    - dy
+    - to
+    - in
+    - at
+    - of
+    - on
+
+type_name:
+  min_length: 3
+  max_length: 50
+  excluded:
+    - UI
+
+line_length:
+  warning: 120
+  error: 160
+  ignores_urls: true
+  ignores_function_declarations: false
+  ignores_comments: true
+  ignores_multiline_strings: true
+
+file_length:
+  warning: 500
+  error: 1000
+  ignore_comment_only_lines: true
+
+type_body_length:
+  warning: 400
+  error: 600
+
+function_body_length:
+  warning: 60
+  error: 150
+
+function_parameter_count:
+  warning: 6
+  error: 8
+  ignores_default_parameters: true
+
+cyclomatic_complexity:
+  warning: 12
+  error: 25
+  ignores_case_statements: true
+
+nesting:
+  type_level:
+    warning: 3
+  function_level:
+    warning: 4
+
+modifier_order:
+  preferred_modifier_order:
+    - acl
+    - setterACL
+    - override
+    - isolation
+    - dynamicModifier
+    - mutators
+    - typeMethods
+    - owned
+    - optionality
+
+number_separator:
+  minimum_length: 5
+  exclude_negative_numbers: false
+
+unneeded_parentheses_in_closure_argument:
+  only_single_closure_argument: true
+
+unused_closure_parameter:
+  allowed_identifiers:
+    - _
+    - index
+    - key
+    - value

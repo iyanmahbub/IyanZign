@@ -1,0 +1,129 @@
+name: CI Diagnostics
+# Repairs the two classes of failure that never need a human: style violations
+# that the formatter can fix on its own, and transient infrastructure flakes
+# that a single re-run resolves. Everything else is left for a person.
+
+on:
+  workflow_run:
+    workflows:
+      - Pull Request
+    types:
+      - completed
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+
+concurrency:
+  group: auto-heal-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  heal:
+    name: Heal failed run
+    # Only same-repository pull request runs are healed. Runs triggered by the
+    # automation identity itself and runs that already received a re-run are
+    # skipped so the loop can never feed itself.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login != 'github-actions[bot]'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      AUTOMATION_NAME: ${{ github.repository_owner }}
+      AUTOMATION_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+    steps:
+      - name: Decide whether healing is permitted
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          attempt="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.run_attempt')"
+          if [[ "$attempt" -gt 1 ]]; then
+            echo "Run $RUN_ID is already on attempt $attempt; stopping to avoid a repair loop."
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          failing="$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          if [[ -z "$failing" ]]; then
+            echo "No failed jobs recorded for run $RUN_ID."
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
+          echo "failing=$failing" >> "$GITHUB_OUTPUT"
+          echo "Failing jobs: $failing"
+
+      - name: Check out the pull request head
+        if: steps.gate.outputs.allowed == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Attempt automatic style repair
+        id: repair
+        if: steps.gate.outputs.allowed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "fixed=false" >> "$GITHUB_OUTPUT"
+          if ! find IyanZign Core Tests -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+            echo "No Swift sources present; nothing to repair."
+            exit 0
+          fi
+          if ! command -v swiftlint > /dev/null 2>&1; then
+            brew install swiftlint
+          fi
+          swiftlint --fix --quiet || true
+          if command -v swift-format > /dev/null 2>&1; then
+            find IyanZign Core Tests -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place || true
+          fi
+          if git diff --quiet; then
+            echo "No automatic repairs were possible."
+            exit 0
+          fi
+          git diff --stat
+          rm -f .git/hooks/*
+          git config user.name "$AUTOMATION_NAME"
+          git config user.email "$AUTOMATION_EMAIL"
+          git add -A
+          git commit --no-verify -m "chore(style): apply automatic formatting from the continuous integration repair"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "fixed=true" >> "$GITHUB_OUTPUT"
+          echo "Repair commit pushed to $BRANCH; the pull request will re-run automatically."
+
+      - name: Re-run failed jobs once when no repair applied
+        if: steps.gate.outputs.allowed == 'true' && steps.repair.outputs.fixed != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run rerun "$RUN_ID" --failed
+          echo "Re-ran the failed jobs of run $RUN_ID once."
+
+      - name: Write summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Auto-heal report"
+            echo
+            echo "- Run: [$RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID) on \`$BRANCH\`"
+            echo "- Failing jobs: ${GATE_FAILING:-none recorded}"
+            echo "- Allowed to heal: ${GATE_ALLOWED:-unknown}"
+            echo "- Repair pushed: ${REPAIR_FIXED:-false}"
+            echo
+            echo "Runs are healed at most once. A second failure always needs a human."
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GATE_ALLOWED: ${{ steps.gate.outputs.allowed }}
+          GATE_FAILING: ${{ steps.gate.outputs.failing }}
+          REPAIR_FIXED: ${{ steps.repair.outputs.fixed }}

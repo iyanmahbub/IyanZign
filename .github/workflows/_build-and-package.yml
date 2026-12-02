@@ -1,0 +1,430 @@
+name: Build and Package
+# Single source of truth for compiling, testing, linting, archiving, exporting,
+# and validating IyanZign on a macOS build host. Every other workflow that needs
+# a build calls this one; nothing duplicates its logic.
+
+on:
+  workflow_call:
+    inputs:
+      configuration:
+        description: Build configuration passed to the compiler.
+        type: string
+        default: Debug
+      platform:
+        description: Target platform, either iOS or macOS.
+        type: string
+        default: iOS
+      scheme:
+        description: Scheme to build. Leave empty to use the first scheme the project lists.
+        type: string
+        default: ""
+      xcode-version:
+        description: Major toolchain version to select, for example 16. Leave empty for the runner default.
+        type: string
+        default: ""
+      run-tests:
+        description: Run the test plan after building.
+        type: boolean
+        default: true
+      lint:
+        description: Run SwiftLint in strict mode when Swift sources exist.
+        type: boolean
+        default: true
+      archive:
+        description: Produce an archive instead of a plain build.
+        type: boolean
+        default: false
+      export:
+        description: Export the archive into a distributable package.
+        type: boolean
+        default: false
+      export-method:
+        description: Export method (app-store-connect, developer-id, ad-hoc, or development).
+        type: string
+        default: app-store-connect
+      team-id:
+        description: Team identifier written into the generated export options.
+        type: string
+        default: ""
+      notarize:
+        description: Notarize and staple macOS exports when credentials are configured.
+        type: boolean
+        default: false
+      upload-artifacts:
+        description: Upload packages, test results, and logs as workflow artifacts.
+        type: boolean
+        default: false
+      artifact-name:
+        description: Base name for uploaded artifacts.
+        type: string
+        default: iyanzign-build
+      fail-on-missing-sources:
+        description: Fail when no project, workspace, or package manifest exists.
+        type: boolean
+        default: false
+      runner:
+        description: macOS runner label. Leave empty to use the MACOS_RUNNER repository variable or the Intel default.
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: Version read from the VERSION file.
+        value: ${{ jobs.build.outputs.version }}
+      build-number:
+        description: Build number derived from the commit count.
+        value: ${{ jobs.build.outputs.build-number }}
+      project-kind:
+        description: Kind of build root detected (workspace, project, package, or none).
+        value: ${{ jobs.build.outputs.project-kind }}
+      exported-packages:
+        description: Newline-separated list of exported packages, relative to the artifact root.
+        value: ${{ jobs.build.outputs.exported-packages }}
+    secrets:
+      SIGNING_CERTIFICATE_BASE64:
+        required: false
+      SIGNING_CERTIFICATE_PASSWORD:
+        required: false
+      KEYCHAIN_PASSWORD:
+        required: false
+      EXPORT_OPTIONS_BASE64:
+        required: false
+      NOTARY_KEYCHAIN_PROFILE:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ inputs.platform }} (${{ inputs.configuration }})
+    # Intel macOS runners are a separate pool from the arm64 images that are
+    # capacity constrained; they build arm64 device binaries identically. The
+    # MACOS_RUNNER repository variable overrides the label without a code change.
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: com.iyanzign.app
+      CONFIGURATION: ${{ inputs.configuration }}
+      PLATFORM: ${{ inputs.platform }}
+      SIGNING_CERTIFICATE_BASE64: ${{ secrets.SIGNING_CERTIFICATE_BASE64 }}
+      SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      EXPORT_OPTIONS_BASE64: ${{ secrets.EXPORT_OPTIONS_BASE64 }}
+      NOTARY_KEYCHAIN_PROFILE: ${{ secrets.NOTARY_KEYCHAIN_PROFILE }}
+    # NOTE: the runner context is intentionally not used here; it is only
+    # available inside step-level keys, so derived paths are declared per step.
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select toolchain
+        if: inputs.xcode-version != ''
+        env:
+          XCODE_VERSION: ${{ inputs.xcode-version }}
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          swift --version
+
+      - name: Resolve version, build number, and project root
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION must contain MAJOR.MINOR.PATCH, found '$version'"
+            exit 1
+          fi
+          build_number="$(git rev-list --count HEAD)"
+          if compgen -G "*.xcworkspace" > /dev/null; then
+            kind="workspace"
+            root="$(ls -d -- *.xcworkspace | head -n 1)"
+          elif compgen -G "*.xcodeproj" > /dev/null; then
+            kind="project"
+            root="$(ls -d -- *.xcodeproj | head -n 1)"
+          elif [[ -f Package.swift ]]; then
+            kind="package"
+            root="Package.swift"
+          else
+            kind="none"
+            root=""
+          fi
+          {
+            echo "version=$version"
+            echo "build-number=$build_number"
+            echo "project-kind=$kind"
+            echo "project-root=$root"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$version build=$build_number kind=$kind root=$root"
+
+      - name: Fail when sources are required but absent
+        if: steps.meta.outputs.project-kind == 'none' && inputs.fail-on-missing-sources
+        run: |
+          echo "::error::No Xcode project, workspace, or Swift package manifest exists at the repository root."
+          exit 1
+
+      - name: Report that no sources exist yet
+        if: steps.meta.outputs.project-kind == 'none' && !inputs.fail-on-missing-sources
+        run: |
+          echo "::notice title=No sources yet::The repository does not contain an Xcode project or Swift package; build steps were skipped."
+
+      - name: Resolve scheme
+        id: scheme
+        if: steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project'
+        env:
+          KIND: ${{ steps.meta.outputs.project-kind }}
+          ROOT: ${{ steps.meta.outputs.project-root }}
+          REQUESTED: ${{ inputs.scheme }}
+        run: |
+          set -euo pipefail
+          if [[ "$KIND" == "workspace" ]]; then
+            root_flag=(-workspace "$ROOT")
+          else
+            root_flag=(-project "$ROOT")
+          fi
+          schemes="$(xcodebuild "${root_flag[@]}" -list -json 2>/dev/null | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          key = "workspace" if "workspace" in data else "project"
+          print("\n".join(data.get(key, {}).get("schemes", [])))
+          ')" || schemes=""
+          if [[ -n "$REQUESTED" ]] && grep -qx "$REQUESTED" <<< "$schemes"; then
+            scheme="$REQUESTED"
+          else
+            scheme="$(head -n 1 <<< "$schemes")"
+          fi
+          if [[ -z "$scheme" ]]; then
+            echo "::error::No scheme could be resolved from $ROOT"
+            exit 1
+          fi
+          {
+            echo "scheme=$scheme"
+            echo "root-flag=${root_flag[*]}"
+          } >> "$GITHUB_OUTPUT"
+          echo "scheme=$scheme root=${root_flag[*]}"
+
+      - name: Lint Swift sources
+        if: inputs.lint
+        run: |
+          set -euo pipefail
+          if ! find IyanZign Core Tests -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+            echo "No Swift sources present yet; lint skipped."
+            exit 0
+          fi
+          if ! command -v swiftlint > /dev/null 2>&1; then
+            echo "Installing SwiftLint..."
+            brew install swiftlint
+          fi
+          swiftlint version
+          swiftlint lint --strict --quiet
+
+      - name: Import signing certificate
+        if: inputs.archive && env.SIGNING_CERTIFICATE_BASE64 != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          certificate_path="$RUNNER_TEMP/signing-certificate.p12"
+          keychain_path="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="${KEYCHAIN_PASSWORD:-$(uuidgen)}"
+          echo "$SIGNING_CERTIFICATE_BASE64" | base64 --decode > "$certificate_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$certificate_path" -P "${SIGNING_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$keychain_path"
+          security list-keychain -d user -s "$keychain_path" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$keychain_password" "$keychain_path"
+          rm -f "$certificate_path"
+          echo "SIGNING_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
+          echo "Signing certificate imported."
+
+      - name: Build, test, or archive (Xcode project)
+        if: steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          SCHEME: ${{ steps.scheme.outputs.scheme }}
+          ROOT_FLAG: ${{ steps.scheme.outputs.root-flag }}
+          RUN_TESTS: ${{ inputs.run-tests }}
+          ARCHIVE: ${{ inputs.archive }}
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
+          REPORTS_DIR: ${{ runner.temp }}/Reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2206
+          root_flag=($ROOT_FLAG)
+          flags=(-scheme "$SCHEME" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA"
+                 CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$VERSION"
+                 PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
+          if [[ "$PLATFORM" == "macOS" ]]; then
+            destination="platform=macOS"
+          else
+            destination="generic/platform=iOS"
+          fi
+          if [[ "$ARCHIVE" == "true" ]]; then
+            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" -archivePath "$ARCHIVE_PATH" archive
+          else
+            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
+          fi
+          if [[ "$RUN_TESTS" == "true" ]]; then
+            mkdir -p "$REPORTS_DIR"
+            if [[ "$PLATFORM" == "macOS" ]]; then
+              test_destination="platform=macOS"
+            else
+              simulator="$(xcrun simctl list devices available -j | python3 -c '
+              import json, sys
+              devices = json.load(sys.stdin)["devices"]
+              names = [d["name"] for group in devices.values() for d in group if d["name"].startswith("iPhone")]
+              print(names[0] if names else "")
+              ')"
+              if [[ -z "$simulator" ]]; then
+                echo "::error::No iPhone simulator is available on this runner."
+                exit 1
+              fi
+              test_destination="platform=iOS Simulator,name=$simulator"
+            fi
+            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
+              -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test
+          fi
+
+      - name: Build and test (Swift package)
+        if: steps.meta.outputs.project-kind == 'package'
+        env:
+          RUN_TESTS: ${{ inputs.run-tests }}
+        run: |
+          set -euo pipefail
+          swift build -c "$CONFIGURATION"
+          if [[ "$RUN_TESTS" == "true" ]]; then
+            swift test
+          fi
+
+      - name: Export archive
+        id: export
+        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        env:
+          EXPORT_METHOD: ${{ inputs.export-method }}
+          TEAM_ID: ${{ inputs.team-id }}
+          ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
+          EXPORT_DIR: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EXPORT_DIR"
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          if [[ -n "$EXPORT_OPTIONS_BASE64" ]]; then
+            echo "$EXPORT_OPTIONS_BASE64" | base64 --decode > "$options"
+          else
+            python3 - "$options" "$EXPORT_METHOD" "$TEAM_ID" <<'PY'
+          import plistlib
+          import sys
+
+          path, method, team = sys.argv[1:4]
+          options = {
+              "method": method,
+              "destination": "export",
+              "signingStyle": "automatic",
+              "uploadSymbols": False,
+              "manageAppVersionAndBuildNumber": False,
+          }
+          if team:
+              options["teamID"] = team
+          with open(path, "wb") as handle:
+              plistlib.dump(options, handle)
+          PY
+          fi
+          xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportPath "$EXPORT_DIR" \
+            -exportOptionsPlist "$options" -allowProvisioningUpdates
+          {
+            echo "packages<<EOF"
+            find "$EXPORT_DIR" -maxdepth 1 \( -name '*.ipa' -o -name '*.pkg' -o -name '*.app' -o -name '*.zip' -o -name '*.dmg' \) -exec basename {} \; | sort
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          ls -la "$EXPORT_DIR"
+
+      - name: Validate exported packages
+        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          EXPORT_DIR: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=("$EXPORT_DIR"/*.ipa)
+          apps=("$EXPORT_DIR"/*.app)
+          pkgs=("$EXPORT_DIR"/*.pkg)
+          args=(--expected-version "$VERSION" --build-number "$BUILD_NUMBER" --platform "$PLATFORM")
+          if (( ${#ipas[@]} )); then
+            python3 Scripts/validate_ipa.py "${args[@]}" "${ipas[@]}"
+          fi
+          if (( ${#apps[@]} )); then
+            python3 Scripts/validate_ipa.py "${args[@]}" "${apps[@]}"
+          fi
+          if (( ${#pkgs[@]} )); then
+            echo "::notice::Installer packages are validated again by the release verification workflow."
+          fi
+
+      - name: Notarize and staple macOS packages
+        if: inputs.notarize && inputs.export && inputs.platform == 'macOS' && env.NOTARY_KEYCHAIN_PROFILE != ''
+        working-directory: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for package in *.pkg *.dmg *.zip *.app; do
+            [[ -e "$package" ]] || continue
+            xcrun notarytool submit "$package" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait
+            xcrun stapler staple "$package"
+          done
+
+      - name: Write checksums
+        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        working-directory: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(*.ipa *.pkg *.zip *.dmg)
+          if (( ${#packages[@]} )); then
+            shasum -a 256 "${packages[@]}" > SHA256SUMS
+            cat SHA256SUMS
+          fi
+
+      - name: Upload packages
+        if: inputs.upload-artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-${{ inputs.configuration }}
+          path: |
+            ${{ runner.temp }}/Export
+            ${{ runner.temp }}/IyanZign.xcarchive/dSYMs
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test results and build logs
+        if: always() && inputs.upload-artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-results
+          path: |
+            ${{ runner.temp }}/Reports
+            ${{ runner.temp }}/DerivedData/Logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove signing keychain
+        if: always() && env.SIGNING_KEYCHAIN != ''
+        run: |
+          security delete-keychain "$SIGNING_KEYCHAIN" || true
+
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build-number: ${{ steps.meta.outputs.build-number }}
+      project-kind: ${{ steps.meta.outputs.project-kind }}
+      exported-packages: ${{ steps.export.outputs.packages }}
