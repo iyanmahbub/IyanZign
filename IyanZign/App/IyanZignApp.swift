@@ -10,6 +10,11 @@ import SwiftUI
 
 @main
 struct IyanZignApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(IZQuickActionAppDelegate.self)
+    private var appDelegate
+    #endif
+
     @State private var model = IZAppModel()
     @State private var catalog = IZCatalogModel()
     @State private var credentials = IZCredentialModel()
@@ -25,12 +30,36 @@ struct IyanZignApp: App {
                 .onOpenURL { url in
                     model.open(url)
                     Task {
-                        await catalog.handle(url)
+                        await route(url)
                     }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .izQuickAction)) { note in
+                    guard let raw = note.object as? String else {
+                        return
+                    }
+                    model.quickAction = IZQuickAction(rawValue: raw)
                 }
                 .task {
                     await catalog.loadStarterSources()
                 }
         }
+    }
+
+    private func route(_ url: URL) async {
+        if let link = IZDeepLink(url: url) {
+            switch link.action {
+            case .install(let remote):
+                await model.downloadDirectPackage(remote)
+            case .importCertificate(let p12, let provision, let password):
+                await credentials.importCertificate(
+                    from: p12,
+                    provisionURL: provision,
+                    password: password
+                )
+            case .addSource, .show:
+                break
+            }
+        }
+        await catalog.handle(url)
     }
 }

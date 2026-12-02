@@ -22,6 +22,49 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
     var name: String
     /// Moment the source was added.
     let addedAt: Date
+    /// Whether the source stays in the list but is omitted from refreshes.
+    var isHidden: Bool
+
+    init(id: UUID = UUID(), url: URL, name: String, addedAt: Date = Date(), isHidden: Bool = false) {
+        self.id = id
+        self.url = url
+        self.name = name
+        self.addedAt = addedAt
+        self.isHidden = isHidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        url = try container.decode(URL.self, forKey: .url)
+        name = try container.decode(String.self, forKey: .name)
+        addedAt = try container.decode(Date.self, forKey: .addedAt)
+        isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+    }
+}
+
+/// Last observed health of one source.
+struct IZSourceHealth: Sendable, Equatable {
+    enum State: String, Sendable {
+        case unknown
+        case checking
+        case healthy
+        case unreachable
+    }
+
+    var state: State
+    var detail: String
+    var checkedAt: Date?
+}
+
+/// Starter catalog resource shape.
+private struct IZStarterCatalog: Decodable {
+    struct Entry: Decodable {
+        let name: String
+        let url: URL
+    }
+
+    let sources: [Entry]
 }
 
 /// Catalog state shared by the Discover and Sources screens.
@@ -42,6 +85,9 @@ final class IZCatalogModel {
     var searchText = ""
     /// Moment the catalog was last refreshed.
     private(set) var lastUpdated: Date?
+    /// Health keyed by the feed address. Offline feeds are skipped, not allowed
+    /// to interrupt a refresh.
+    private(set) var sourceHealth: [String: IZSourceHealth] = [:]
 
     private let service: RepositoryFeedService
     private let defaults: UserDefaults
@@ -102,6 +148,11 @@ final class IZCatalogModel {
 
     // MARK: - Sources
 
+    /// Sources that participate in the next refresh.
+    var activeSources: [IZSavedSource] {
+        sources.filter { !$0.isHidden }
+    }
+
     /// Add a source by address, keeping it only when it answers with a feed.
     @discardableResult
     func addSource(_ text: String) async -> Bool {
@@ -117,19 +168,48 @@ final class IZCatalogModel {
         defer { isBusy = false }
         let load = await service.load(url, maximumAge: 0)
         guard let feed = load.feed else {
-            statusMessage = load.failure ?? "That address did not answer with a source feed."
+            let message = load.failure ?? "That address did not answer with a source feed."
+            sourceHealth[url.absoluteString] = IZSourceHealth(
+                state: .unreachable,
+                detail: message,
+                checkedAt: Date()
+            )
+            statusMessage = message
             return false
         }
-        sources.append(IZSavedSource(id: UUID(), url: url, name: feed.source.name, addedAt: Date()))
+        let name = Self.displayName(remote: feed.source.name, url: url)
+        sources.append(IZSavedSource(url: url, name: name))
+        sourceHealth[url.absoluteString] = IZSourceHealth(
+            state: .healthy,
+            detail: "\(feed.apps.count) applications",
+            checkedAt: Date()
+        )
         persist()
-        statusMessage = "Added \(feed.source.name)."
+        statusMessage = "Added \(name)."
+        isBusy = false
         await refresh()
         return true
+    }
+
+    /// Hide or reveal a source without deleting it.
+    func setHidden(_ hidden: Bool, for source: IZSavedSource) {
+        guard let index = sources.firstIndex(where: { $0.id == source.id }) else {
+            return
+        }
+        sources[index].isHidden = hidden
+        persist()
+    }
+
+    /// Last health observation for `source`.
+    func health(for source: IZSavedSource) -> IZSourceHealth {
+        sourceHealth[source.url.absoluteString]
+            ?? IZSourceHealth(state: .unknown, detail: "Not checked yet", checkedAt: nil)
     }
 
     /// Remove a source and rebuild the catalog.
     func remove(_ source: IZSavedSource) async {
         sources.removeAll { $0.id == source.id }
+        sourceHealth.removeValue(forKey: source.url.absoluteString)
         persist()
         if sources.isEmpty {
             catalog = .empty
@@ -140,23 +220,58 @@ final class IZCatalogModel {
         await refresh()
     }
 
-    /// Bring every feed up to date.
+    /// Bring every feed up to date. Each request finishes independently and a
+    /// failed feed only changes its own health entry.
     func refresh() async {
         guard !isBusy else { return }
-        guard !sources.isEmpty else {
+        let active = activeSources
+        guard !active.isEmpty else {
             catalog = .empty
-            statusMessage = "Add a source to browse a catalog."
+            statusMessage = sources.isEmpty
+                ? "Add a source to browse a catalog."
+                : "Every source is hidden."
             return
         }
         isBusy = true
         defer { isBusy = false }
-        let merged = await service.catalog(for: sources.map(\.url))
+        for source in active {
+            sourceHealth[source.url.absoluteString] = IZSourceHealth(
+                state: .checking,
+                detail: "Checking",
+                checkedAt: sourceHealth[source.url.absoluteString]?.checkedAt
+            )
+        }
+        let loads = await service.loads(for: active.map(\.url))
+        let now = Date()
+        for load in loads {
+            let key = load.url.absoluteString
+            if let feed = load.feed {
+                sourceHealth[key] = IZSourceHealth(
+                    state: .healthy,
+                    detail: "\(feed.apps.count) applications",
+                    checkedAt: now
+                )
+            } else {
+                sourceHealth[key] = IZSourceHealth(
+                    state: .unreachable,
+                    detail: load.failure ?? "No feed",
+                    checkedAt: now
+                )
+            }
+        }
+        let names = Dictionary(
+            active.map { ($0.url.absoluteString, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let merged = IZCatalogBuilder.build(loads.compactMap(\.feed))
+            .replacingSourceNames(names)
         catalog = merged
-        lastUpdated = Date()
+        lastUpdated = now
+        let healthyCount = loads.filter(\.isHealthy).count
         if merged.entries.isEmpty {
-            statusMessage = "No source answered with applications."
+            statusMessage = "No reachable source served applications; offline sources were skipped."
         } else {
-            statusMessage = "\(merged.entries.count) apps from \(merged.sources.count) sources."
+            statusMessage = "\(merged.entries.count) apps from \(healthyCount) of \(active.count) sources."
         }
     }
 
@@ -174,30 +289,69 @@ final class IZCatalogModel {
         return (try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted])) ?? Data()
     }
 
-    /// Import sources from a document produced by `exportedSources`, or from a
-    /// plain list of addresses. Returns how many sources were added.
+    /// Import every readable address in one batch, then refresh concurrently.
+    /// A dead address stays visible with its health badge instead of blocking
+    /// the rest of the import.
     @discardableResult
     func importSources(from data: Data) async -> Int {
         let addresses = Self.addresses(in: data)
-        var added = 0
+        let existing = Set(sources.map { $0.url.absoluteString })
+        var seen = existing
+        var additions: [IZSavedSource] = []
         for address in addresses {
-            let inserted = await addSource(address)
-            added += inserted ? 1 : 0
+            guard let url = Self.normalizedURL(address) else { continue }
+            guard seen.insert(url.absoluteString).inserted else { continue }
+            additions.append(
+                IZSavedSource(
+                    url: url,
+                    name: Self.displayName(remote: nil, url: url)
+                )
+            )
         }
-        return added
+        guard !additions.isEmpty else { return 0 }
+        sources.append(contentsOf: additions)
+        persist()
+        statusMessage = "Imported \(additions.count) source(s)."
+        await refresh()
+        return additions.count
     }
 
-    /// Load the starter catalog that ships with the application.
+    /// Load the starter catalog that ships with the application. Entries are
+    /// registered immediately; the first refresh then probes them concurrently.
     func loadStarterSources() async {
         guard sources.isEmpty else { return }
         guard let url = Bundle.main.url(forResource: "default-sources", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else {
+              let data = try? Data(contentsOf: url),
+              let starter = try? JSONDecoder().decode(IZStarterCatalog.self, from: data) else {
             return
         }
-        await importSources(from: data)
+        let existing = Set(sources.map { $0.url.absoluteString })
+        let additions = starter.sources.compactMap { entry -> IZSavedSource? in
+            guard !existing.contains(entry.url.absoluteString) else {
+                return nil
+            }
+            return IZSavedSource(url: entry.url, name: entry.name)
+        }
+        guard !additions.isEmpty else {
+            return
+        }
+        sources.append(contentsOf: additions)
+        persist()
+        statusMessage = "Loaded \(additions.count) curated source(s)."
+        await refresh()
     }
 
     // MARK: - Private
+
+    /// Label for a feed, preferring the title it publishes and falling back to
+    /// its host so a freshly imported address is still recognizable.
+    private static func displayName(remote: String?, url: URL) -> String {
+        let title = remote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !title.isEmpty {
+            return title
+        }
+        return url.host() ?? url.absoluteString
+    }
 
     private func persist() {
         let encoder = JSONEncoder()
@@ -234,7 +388,12 @@ final class IZCatalogModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: candidate), url.host() != nil else { return nil }
+        guard let url = URL(string: candidate),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host() != nil else {
+            return nil
+        }
         return url
     }
 }

@@ -59,6 +59,25 @@ public struct IZSourceVersion: Sendable, Equatable {
     }
 }
 
+/// One privacy capability an application declares, with the explanation the
+/// source supplied when it had one.
+public struct IZAppPermission: Sendable, Equatable, Identifiable {
+    /// Stable key from the feed.
+    public let key: String
+    /// Human-readable capability name.
+    public let name: String
+    /// Usage explanation the application declares.
+    public let reason: String?
+
+    public var id: String { key }
+
+    public init(key: String, name: String, reason: String? = nil) {
+        self.key = key
+        self.name = name
+        self.reason = reason
+    }
+}
+
 /// One application in a source feed.
 public struct IZSourceApp: Sendable, Equatable, Identifiable {
     /// Stable identifier, derived from the bundle identifier when there is one.
@@ -83,6 +102,8 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
     public let screenshots: [URL]
     /// Human-readable permission names.
     public let permissions: [String]
+    /// Permission names and the explanations the source supplied.
+    public let permissionDetails: [IZAppPermission]
     /// Full description.
     public let summary: String?
     /// Source that served the application.
@@ -101,7 +122,8 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
         screenshots: [URL] = [],
         permissions: [String] = [],
         summary: String? = nil,
-        source: IZCatalogSource
+        source: IZCatalogSource,
+        permissionDetails: [IZAppPermission] = []
     ) {
         self.id = id
         self.bundleIdentifier = bundleIdentifier
@@ -114,6 +136,7 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
         self.versions = versions
         self.screenshots = screenshots
         self.permissions = permissions
+        self.permissionDetails = permissionDetails
         self.summary = summary
         self.source = source
     }
@@ -132,6 +155,26 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
     public var packageName: String {
         let base = bundleIdentifier ?? name
         return "\(base.replacingOccurrences(of: "/", with: "-")).ipa"
+    }
+
+    /// Copy the application with a different catalog source label.
+    public func renamingSource(to name: String) -> IZSourceApp {
+        IZSourceApp(
+            id: id,
+            bundleIdentifier: bundleIdentifier,
+            name: self.name,
+            subtitle: subtitle,
+            developer: developer,
+            category: category,
+            iconURL: iconURL,
+            tintColor: tintColor,
+            versions: versions,
+            screenshots: screenshots,
+            permissions: permissions,
+            summary: summary,
+            source: IZCatalogSource(name: name, feedURL: source.feedURL),
+            permissionDetails: permissionDetails
+        )
     }
 }
 
@@ -273,12 +316,42 @@ public struct IZCatalogEntry: Sendable, Equatable, Identifiable {
     public let sources: [IZCatalogSource]
     /// Screenshots from every source, de-duplicated, primary first.
     public let screenshots: [URL]
+    /// Every source-specific copy, used to switch versions without losing the
+    /// release metadata of the other catalogs.
+    public let variants: [IZSourceApp]
 
-    public init(app: IZSourceApp, sources: [IZCatalogSource], screenshots: [URL]) {
+    public init(
+        app: IZSourceApp,
+        sources: [IZCatalogSource],
+        screenshots: [URL],
+        variants: [IZSourceApp] = []
+    ) {
         self.app = app
         self.sources = sources
         self.screenshots = screenshots
+        self.variants = variants.isEmpty ? [app] : variants
         self.id = app.id
+    }
+
+    /// Every downloadable release across every source, newest first.
+    public var versionOffers: [IZCatalogVersionOffer] {
+        let copies = variants.isEmpty ? [app] : variants
+        return copies.flatMap { copy in
+            copy.versions.map { version in
+                IZCatalogVersionOffer(app: copy, version: version)
+            }
+        }
+        .sorted { left, right in
+            let leftDate = left.version.date ?? .distantPast
+            let rightDate = right.version.date ?? .distantPast
+            if leftDate != rightDate {
+                return leftDate > rightDate
+            }
+            if left.version.version != right.version.version {
+                return left.version.version.localizedStandardCompare(right.version.version) == .orderedDescending
+            }
+            return left.app.source.name.localizedStandardCompare(right.app.source.name) == .orderedAscending
+        }
     }
 
     /// Whether more than one source carries the application.
@@ -293,6 +366,23 @@ public struct IZCatalogEntry: Sendable, Equatable, Identifiable {
         case 1: return app.source.name
         default: return "Available from \(sources.count) sources"
         }
+    }
+}
+
+/// One selectable release from one source.
+public struct IZCatalogVersionOffer: Sendable, Equatable, Identifiable {
+    /// Source application that serves the release.
+    public let app: IZSourceApp
+    /// Release metadata.
+    public let version: IZSourceVersion
+
+    public init(app: IZSourceApp, version: IZSourceVersion) {
+        self.app = app
+        self.version = version
+    }
+
+    public var id: String {
+        "\(app.source.id)|*|*\(version.version)|*|\(version.downloadURL.absoluteString)"
     }
 }
 
@@ -312,6 +402,33 @@ public struct IZCatalog: Sendable, Equatable {
         self.entries = entries
         self.sources = sources
         self.news = news
+    }
+
+    /// Apply the names the user's source list gave to each feed.
+    public func replacingSourceNames(_ names: [String: String]) -> IZCatalog {
+        func renamed(_ source: IZCatalogSource) -> IZCatalogSource {
+            guard let name = names[source.id] else { return source }
+            return IZCatalogSource(name: name, feedURL: source.feedURL)
+        }
+        let updatedEntries = entries.map { entry in
+            let updatedVariants = entry.variants.map { variant in
+                let source = renamed(variant.source)
+                return variant.renamingSource(to: source.name)
+            }
+            let primarySource = renamed(entry.app.source)
+            let primary = entry.app.renamingSource(to: primarySource.name)
+            return IZCatalogEntry(
+                app: primary,
+                sources: entry.sources.map(renamed),
+                screenshots: entry.screenshots,
+                variants: updatedVariants
+            )
+        }
+        return IZCatalog(
+            entries: updatedEntries,
+            sources: sources.map(renamed),
+            news: news
+        )
     }
 
     /// Entries in `category`.

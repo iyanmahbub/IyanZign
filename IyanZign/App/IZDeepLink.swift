@@ -13,6 +13,7 @@ import IyanZignCore
 
 /// Destination a link or a tab selects.
 public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
+    case home
     case discover
     case sources
     case library
@@ -22,7 +23,7 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
     case settings
 
     /// Destinations the user can place in the tab bar, in their default order.
-    public static let tabs: [IZRoute] = [.discover, .sources, .library, .certificates, .settings]
+    public static let tabs: [IZRoute] = [.home, .discover, .sources, .library, .certificates]
 
     /// Whether the tab bar may host this destination.
     public var isTab: Bool {
@@ -37,6 +38,7 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
     /// Title shown in the tab bar and the sidebar.
     public var title: String {
         switch self {
+        case .home: return "Home"
         case .discover: return "Discover"
         case .sources: return "Sources"
         case .library: return "Library"
@@ -50,6 +52,7 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
     /// Symbol shown next to the title.
     public var symbolName: String {
         switch self {
+        case .home: return "house"
         case .discover: return "sparkle.magnifyingglass"
         case .sources: return "square.stack.3d.down.right"
         case .library: return "square.stack.3d.up"
@@ -69,6 +72,8 @@ public enum IZDeepLinkAction: Sendable, Equatable {
     case install(URL)
     /// Add the source feed at `url`.
     case addSource(URL)
+    /// Import a signing archive and its optional provisioning profile.
+    case importCertificate(p12: URL, provision: URL?, password: String?)
 }
 
 /// Parsed form of an inbound link or document.
@@ -80,8 +85,12 @@ public struct IZDeepLink: Sendable, Equatable {
     public let route: IZRoute
     /// Bundle identifier carried by the link, when one is present.
     public let bundleIdentifier: String?
-    /// Package or feed the link points at, when it carries one.
+    /// Package, feed, or signing archive the link points at.
     public let payloadURL: URL?
+    /// Provisioning profile that accompanies a signing archive.
+    public let secondaryPayloadURL: URL?
+    /// Archive password supplied by a one-tap identity link.
+    public let password: String?
 
     /// Parse a link, returning `nil` when it belongs to another application.
     public init?(url: URL) {
@@ -95,6 +104,9 @@ public struct IZDeepLink: Sendable, Equatable {
             guard let raw = queryValue(name) else { return nil }
             return URL(string: raw)
         }
+        let isCertificateLink = ["certificates", "cert", "identity", "signing"].contains(host)
+        secondaryPayloadURL = isCertificateLink ? queryURL("prov") : nil
+        password = isCertificateLink ? queryValue("pass") : nil
         switch host {
         case "install", "ipa":
             route = .library
@@ -107,12 +119,15 @@ public struct IZDeepLink: Sendable, Equatable {
             payloadURL = nil
         case "certificates", "cert", "identity", "signing":
             route = .certificates
-            payloadURL = nil
+            payloadURL = queryURL("p12") ?? queryURL("url")
         case "backup", "izbackup":
             route = .backup
             payloadURL = nil
         case "settings":
             route = .settings
+            payloadURL = nil
+        case "home":
+            route = .home
             payloadURL = nil
         case "discover":
             route = .discover
@@ -130,6 +145,13 @@ public struct IZDeepLink: Sendable, Equatable {
     /// What the link asks for, in the form the router acts on.
     public var action: IZDeepLinkAction {
         guard let payloadURL else { return .show(route) }
+        if route == .certificates {
+            return .importCertificate(
+                p12: payloadURL,
+                provision: secondaryPayloadURL,
+                password: password
+            )
+        }
         return route == .sources ? .addSource(payloadURL) : .install(payloadURL)
     }
 

@@ -3,6 +3,14 @@
 All notable changes to **IyanZign** will be documented in this file.
 
 ## [Unreleased]
+- Added the Home command center with an expiring-certificate ribbon, a unified import orb, a floating search pill, one-tap install, and an onboarding pass.
+- Added Discover section ordering, a recently-updated row, and the source news feed, plus a full application detail sheet with a screenshot gallery and version switching.
+- Added source management depth: per-source health badges, hide and reveal, clipboard and QR-code import, and a single-source catalog sheet with sharing.
+- Added local Wi-Fi and WebDAV transfer, a Spotlight indexer, and a direct-link resolver that recognises packages, feeds, and beta invitations.
+- Added the Studio preflight inspector, package X-ray, and tweak vault with weak-link injection so an optional library can be absent without blocking launch.
+- Added virtual container management with cloning, a file browser, signing presets, a resource HUD, and a floating picture-in-picture dock.
+- Added the account vault and wallet certificate cards, the tunnel console with just-in-time activation, and per-application update detection.
+- Extended the extensions: the widget reports the library, link, and inbox state; the intents report the inbox; the share sheet accepts web links as well as files.
 - Made the tab bar five customizable destinations — Discover, Sources, Library, Certificates, and Settings — with persisted order, per-tab visibility, and a floor of two tabs.
 - Added the Certificates pass: import a PKCS #12 archive or a provisioning profile, read the facts with the engine, and keep the material in the keychain.
 - Added the Zero-Origin-Hint preflight check, which rejects links to another repository, clone instructions for one, and tool attribution.

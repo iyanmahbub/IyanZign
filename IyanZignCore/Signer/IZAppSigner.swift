@@ -24,6 +24,8 @@ public struct IZPackageSignRequest: Sendable {
     public var entitlementsOverride: Data?
     /// Libraries injected before signing.
     public var tweaks: [URL]
+    /// Names from `tweaks` that should use a weak load command.
+    public var weakTweakNames: Set<String>
     /// Whether the certificate is checked against Apple's responder.
     public var verifyRevocation: Bool
     /// Digest algorithm used for the code directory.
@@ -36,6 +38,7 @@ public struct IZPackageSignRequest: Sendable {
         profileData: Data,
         entitlementsOverride: Data? = nil,
         tweaks: [URL] = [],
+        weakTweakNames: Set<String> = [],
         verifyRevocation: Bool = true,
         algorithm: IZDigest.Algorithm = .sha256
     ) {
@@ -45,6 +48,7 @@ public struct IZPackageSignRequest: Sendable {
         self.profileData = profileData
         self.entitlementsOverride = entitlementsOverride
         self.tweaks = tweaks
+        self.weakTweakNames = weakTweakNames
         self.verifyRevocation = verifyRevocation
         self.algorithm = algorithm
     }
@@ -105,7 +109,11 @@ public actor IZAppSigner {
         }
 
         let entitlements = request.entitlementsOverride ?? profile.entitlementsPlist
-        let injected = try IZTweakInjector.inject(request.tweaks, into: bundle)
+        let injected = try IZTweakInjector.inject(
+            request.tweaks,
+            into: bundle,
+            weakLibraryNames: request.weakTweakNames
+        )
         try request.profileData.write(
             to: bundle.appendingPathComponent("embedded.mobileprovision"),
             options: .atomic

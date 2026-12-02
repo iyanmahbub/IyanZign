@@ -65,11 +65,11 @@ IyanZign/
 │   └── assets/
 │       └── logo.svg          # Brand mark
 ├── IyanZign/                 # Application target
-│   ├── App/                  # Scene entry point, tab shell, deep-link routing
-│   ├── Features/             # Discover, Sources, Library, Certificates, Settings
-│   ├── Models/               # Observable catalog and runtime state
-│   ├── Services/             # Feed reader, downloader, engine adapters
-│   └── Resources/            # Asset catalog and the starter source list
+│   ├── App/                  # Scene entry point, tab shell, deep-link routing, link and QR builders
+│   ├── Features/             # Home, Discover, Search, Sources, Library, Studio, Certificates, Settings
+│   ├── Models/               # Observable catalog, credential, signing, and runtime state
+│   ├── Services/             # Feed reader, downloader, direct-link resolver, local transfer server, Spotlight index, engine adapters
+│   └── Resources/            # Asset catalog and the curated starter sources
 ├── IyanZignCore/             # Engine framework
 │   ├── CoreModule.swift      # Framework identity
 │   ├── CoreBridge.h          # Inline C surface
@@ -81,11 +81,11 @@ IyanZign/
 │   ├── JIT/                  # Developer image mounting, debug server, healer
 │   └── Backup/               # Sealed .izbackup export and import
 ├── IyanZignShared/           # App Group contract shared by the app and every extension
-│   ├── AppGroupStore.swift   # Group identifier, snapshot, and share-sheet inbox
+│   ├── AppGroupStore.swift   # Group identifier, snapshot, and the share-sheet inbox for files and links
 │   └── SharedModels.swift    # Codable, Sendable records that cross a process boundary
 ├── Extensions/
-│   ├── IyanZignWidget/       # WidgetKit extension
-│   ├── IyanZignIntents/      # App Intents for Shortcuts
+│   ├── IyanZignWidget/       # WidgetKit extension: library, link, and inbox state
+│   ├── IyanZignIntents/      # App Intents for signing, JIT, and the package inbox
 │   ├── IyanZignTunnel/       # Packet tunnel provider
 │   └── IyanZignShare/        # Share sheet extension
 ├── Resources/

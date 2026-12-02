@@ -55,6 +55,38 @@ final class IZVirtualRuntimeTests: XCTestCase {
         XCTAssertEqual(installed.count, 2, "both copies must be listed")
     }
 
+    func testCloneCreatesAnIsolatedCopyAndKeepsTheOriginal() async throws {
+        let root = try IZTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = try IZTestSupport.makePackage(in: root)
+        let runtime = IZVirtualRuntime(configuration: IZVirtualRuntime.Configuration(root: root))
+        let original = try await runtime.install(package: package)
+        let clone = try await runtime.clone(original, displayName: "Work Copy", copyContainer: false)
+        XCTAssertNotEqual(clone.id, original.id, "a clone is its own record")
+        XCTAssertNotEqual(
+            clone.bundleIdentifier,
+            original.bundleIdentifier,
+            "a clone must not share the identifier of the application it came from"
+        )
+        XCTAssertEqual(clone.displayName, "Work Copy", "the requested name is kept")
+        XCTAssertEqual(
+            clone.sourceBundleIdentifier,
+            original.sourceBundleIdentifier,
+            "both copies point at the same source identity"
+        )
+        XCTAssertNotEqual(
+            clone.bundlePath,
+            original.bundlePath,
+            "a clone must live in its own bundle directory"
+        )
+        let cloneBundle = root.appendingPathComponent(clone.bundlePath)
+        let facts = try IZBundleFacts(bundle: cloneBundle)
+        XCTAssertEqual(facts.bundleIdentifier, clone.bundleIdentifier, "the copy must present its own identifier")
+        XCTAssertEqual(facts.displayName, "Work Copy", "the copy must present the requested name")
+        let installed = await runtime.installedApplications()
+        XCTAssertEqual(installed.count, 2, "the original stays installed next to its clone")
+    }
+
     func testRemoveDeletesBundleAndContainer() async throws {
         let root = try IZTestSupport.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

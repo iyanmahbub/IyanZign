@@ -9,6 +9,7 @@
 
 import AppIntents
 import IyanZignCore
+import IyanZignShared
 
 struct IZPackageSignIntent: AppIntent {
     static let title: LocalizedStringResource = "Sign a package"
@@ -48,6 +49,33 @@ struct IZEnableJITIntent: AppIntent {
     }
 }
 
+struct IZInboxIntent: AppIntent {
+    static let title: LocalizedStringResource = "Check the package inbox"
+    static let description = IntentDescription(
+        "Reports how many packages the share sheet left for IyanZign to install."
+    )
+    static let openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let waiting = IZAppGroupStore.inbox()
+        let snapshot = IZAppGroupStore.read()
+        switch (waiting.count, snapshot.hasData) {
+        case (0, true):
+            return .result(
+                dialog: "Nothing is waiting. \(snapshot.applicationCount) \(snapshot.applicationLabel) are installed."
+            )
+        case (0, false):
+            return .result(dialog: "Nothing is waiting and no library has been published yet.")
+        case (let count, true):
+            return .result(
+                dialog: "\(count) package(s) waiting, with \(snapshot.applicationCount) already installed."
+            )
+        case (let count, false):
+            return .result(dialog: "\(count) package(s) waiting in the inbox.")
+        }
+    }
+}
+
 struct IZShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -55,6 +83,15 @@ struct IZShortcuts: AppShortcutsProvider {
             phrases: ["Enable JIT in \(.applicationName)"],
             shortTitle: "Enable JIT",
             systemImageName: "bolt.horizontal.circle"
+        )
+        AppShortcut(
+            intent: IZInboxIntent(),
+            phrases: [
+                "Check the inbox in \(.applicationName)",
+                "What is waiting in \(.applicationName)"
+            ],
+            shortTitle: "Check inbox",
+            systemImageName: "tray.and.arrow.down"
         )
     }
 }

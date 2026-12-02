@@ -49,6 +49,7 @@ public enum IZSourceFeedDecoder {
         let identifier = (bundleIdentifier ?? name).lowercased()
         let shots = screenshots(object["screenshots"], base: base)
         let fallback = shots.isEmpty ? screenshots(object["screenshotURLs"], base: base) : shots
+        let details = permissionDetails(object)
         return IZSourceApp(
             id: identifier,
             bundleIdentifier: bundleIdentifier,
@@ -60,9 +61,10 @@ public enum IZSourceFeedDecoder {
             tintColor: text(object["tintColor"]),
             versions: releases,
             screenshots: fallback,
-            permissions: permissions(object),
+            permissions: details.isEmpty ? permissions(object) : details.map(\.name),
             summary: text(object["description"]) ?? text(object["localizedDescription"]),
-            source: source
+            source: source,
+            permissionDetails: details
         )
     }
 
@@ -114,6 +116,32 @@ public enum IZSourceFeedDecoder {
     }
 
     // MARK: - Permissions and news
+
+    private static func permissionDetails(_ object: [String: Any]) -> [IZAppPermission] {
+        if let dictionary = object["appPermissions"] as? [String: Any] {
+            return dictionary.keys.sorted().map { key in
+                let value = dictionary[key]
+                let reason = text(value)
+                    ?? text((value as? [String: Any])?["usageDescription"])
+                    ?? text((value as? [String: Any])?["reason"])
+                    ?? text((value as? [String: Any])?["description"])
+                return IZAppPermission(key: key, name: permissionName(key), reason: reason)
+            }
+        }
+        return dictionaries(object["permissions"]).compactMap { entry in
+            guard let rawName = text(entry["name"]) ?? text(entry["type"]) else {
+                return nil
+            }
+            let key = text(entry["key"]) ?? rawName
+            return IZAppPermission(
+                key: key,
+                name: permissionName(rawName),
+                reason: text(entry["usageDescription"])
+                    ?? text(entry["reason"])
+                    ?? text(entry["description"])
+            )
+        }
+    }
 
     private static func permissions(_ object: [String: Any]) -> [String] {
         if let dictionary = object["appPermissions"] as? [String: Any] {
@@ -297,9 +325,10 @@ public actor RepositoryFeedService {
         }
     }
 
-    /// Read every source concurrently and merge the results.
-    public func catalog(for urls: [URL]) async -> IZCatalog {
-        guard !urls.isEmpty else { return .empty }
+    /// Read every source concurrently and return every outcome. A failed source is
+    /// reported only in its own value, so one dead address never blocks the rest.
+    public func loads(for urls: [URL]) async -> [Load] {
+        guard !urls.isEmpty else { return [] }
         var loads: [Load] = []
         await withTaskGroup(of: Load.self) { group in
             for url in urls {
@@ -311,8 +340,12 @@ public actor RepositoryFeedService {
                 loads.append(load)
             }
         }
-        let feeds = loads.compactMap(\.feed)
-        return IZCatalogBuilder.build(feeds)
+        return loads
+    }
+
+    /// Read every source concurrently and merge the results.
+    public func catalog(for urls: [URL]) async -> IZCatalog {
+        IZCatalogBuilder.build(await loads(for: urls).compactMap(\.feed))
     }
 
     /// Whether a source is currently answering.
@@ -370,7 +403,7 @@ public enum IZCatalogBuilder {
             guard let copies = grouped[key], let primary = preferred(copies) else { return nil }
             let sources = unique(copies.map(\.source))
             let shots = uniqueURLs(copies.flatMap(\.screenshots))
-            return IZCatalogEntry(app: primary, sources: sources, screenshots: shots)
+            return IZCatalogEntry(app: primary, sources: sources, screenshots: shots, variants: copies)
         }
         .sorted { left, right in
             let leftDate = left.app.latestVersion?.date ?? .distantPast

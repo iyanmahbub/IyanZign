@@ -45,18 +45,59 @@ final class IZShareViewController: UIViewController {
         var delivered = 0
         var rejected = 0
         for provider in providers {
-            guard let url = await loadURL(from: provider) else {
-                rejected += 1
+            if let url = await loadURL(from: provider), url.isFileURL {
+                do {
+                    _ = try IZAppGroupStore.deposit(fileAt: url)
+                    delivered += 1
+                } catch {
+                    rejected += 1
+                }
                 continue
             }
-            do {
-                _ = try IZAppGroupStore.deposit(fileAt: url)
-                delivered += 1
-            } catch {
-                rejected += 1
+            if let link = await loadWebLink(from: provider) {
+                do {
+                    _ = try IZAppGroupStore.deposit(link: link)
+                    delivered += 1
+                } catch {
+                    rejected += 1
+                }
+                continue
             }
+            rejected += 1
         }
         complete(delivered: delivered, rejected: rejected)
+    }
+
+    /// A shared web address, which is a source feed or a package link.
+    private func loadWebLink(from provider: NSItemProvider) async -> String? {
+        if provider.hasItemConformingToTypeIdentifier("public.url") {
+            if let item = try? await provider.loadItem(forTypeIdentifier: "public.url"),
+               let url = item as? URL,
+               !url.isFileURL {
+                return url.absoluteString
+            }
+            if let item = try? await provider.loadItem(forTypeIdentifier: "public.url"),
+               let data = item as? Data,
+               let text = String(data: data, encoding: .utf8) {
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guard provider.hasItemConformingToTypeIdentifier("public.plain-text") else {
+            return nil
+        }
+        guard let item = try? await provider.loadItem(forTypeIdentifier: "public.plain-text") else {
+            return nil
+        }
+        let text: String
+        if let value = item as? String {
+            text = value
+        } else if let data = item as? Data, let value = String(data: data, encoding: .utf8) {
+            text = value
+        } else {
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("http") ? trimmed : nil
     }
 
     private func loadURL(from provider: NSItemProvider) async -> URL? {
@@ -68,7 +109,7 @@ final class IZShareViewController: UIViewController {
 
     private func complete(delivered: Int, rejected: Int) {
         if delivered > 0 {
-            statusLabel.text = "Added \(delivered) package(s) to IyanZign."
+            statusLabel.text = "Added \(delivered) item(s) to IyanZign."
         } else if rejected > 0 {
             statusLabel.text = "That item cannot be added to IyanZign."
         } else {

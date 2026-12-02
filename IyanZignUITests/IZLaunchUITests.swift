@@ -2,9 +2,9 @@
 //  IZLaunchUITests.swift
 //  IyanZignUITests
 //
-//  Launch and tab smoke suite. It proves the application starts, that the
-//  catalog is the initial destination, that every default tab is reachable, and
-//  that the tab bar can be customized from Settings.
+//  Launch and tab smoke suite. It proves the application starts on the Home
+//  command center, that every default tab is reachable, that Settings opens from
+//  the toolbar, and that the tab bar can be customized.
 //
 
 import XCTest
@@ -15,14 +15,14 @@ final class IZLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testLaunchShowsTheCatalog() {
+    func testLaunchShowsTheCommandCenter() {
         let app = XCUIApplication()
         app.launch()
-        let discoverTab = app.tabBars.buttons["Discover"]
-        XCTAssertTrue(discoverTab.waitForExistence(timeout: 60), "the discover tab must appear after launch")
+        let homeTab = app.tabBars.buttons["Home"]
+        XCTAssertTrue(homeTab.waitForExistence(timeout: 60), "the home tab must appear after launch")
         XCTAssertTrue(
-            app.navigationBars["Discover"].waitForExistence(timeout: 30),
-            "the catalog must be the initial destination"
+            app.navigationBars["Home"].waitForExistence(timeout: 30),
+            "the command center must be the initial destination"
         )
     }
 
@@ -31,8 +31,8 @@ final class IZLaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         let tabs = app.tabBars.buttons
-        XCTAssertTrue(tabs["Discover"].waitForExistence(timeout: 60), "the tab bar must exist")
-        for title in ["Sources", "Library", "Certificates", "Settings"] {
+        XCTAssertTrue(tabs["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
+        for title in ["Discover", "Sources", "Library", "Certificates"] {
             let button = tabs[title]
             XCTAssertTrue(button.exists, "the \(title) tab must exist")
             button.tap()
@@ -57,12 +57,17 @@ final class IZLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testTabCustomizationListsEveryDestination() {
+    func testSettingsOpensFromTheToolbarAndListsTabs() {
         let app = XCUIApplication()
         app.launch()
-        let settingsTab = app.tabBars.buttons["Settings"]
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 60), "the tab bar must exist")
-        settingsTab.tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
+        let gear = app.buttons["Settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 20), "the toolbar must offer settings")
+        gear.tap()
+        XCTAssertTrue(
+            app.navigationBars["Settings"].waitForExistence(timeout: 20),
+            "the settings hub must open"
+        )
         let tabsRow = app.buttons["Tabs"]
         XCTAssertTrue(tabsRow.waitForExistence(timeout: 20), "settings must offer tab customization")
         tabsRow.tap()
@@ -70,7 +75,7 @@ final class IZLaunchUITests: XCTestCase {
             app.navigationBars["Tabs"].waitForExistence(timeout: 20),
             "the customization screen must open"
         )
-        for title in ["Discover", "Sources", "Library", "Certificates", "Settings"] {
+        for title in ["Home", "Discover", "Sources", "Library", "Certificates"] {
             XCTAssertTrue(app.staticTexts[title].exists, "\(title) must be listed")
         }
     }
@@ -87,6 +92,24 @@ final class IZLaunchUITests: XCTestCase {
         XCTAssertTrue(
             addButton.waitForExistence(timeout: 20) || addAction.waitForExistence(timeout: 5),
             "the empty catalog must offer a way to add a source"
+        )
+    }
+
+    @MainActor
+    func testSearchReachesTheWholeCatalog() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
+        let search = app.buttons["Search All"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20), "search must be one tap away")
+        search.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "the search sheet must offer a field")
+        field.tap()
+        field.typeText("sample")
+        XCTAssertTrue(
+            app.navigationBars["Search All"].waitForExistence(timeout: 20),
+            "the search sheet must stay open while filtering"
         )
     }
 }

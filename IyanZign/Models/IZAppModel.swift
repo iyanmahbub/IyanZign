@@ -17,7 +17,7 @@ import SwiftUI
 @Observable
 final class IZAppModel {
     /// Selected destination.
-    var route: IZRoute = .discover
+    var route: IZRoute = .home
     /// One-line status shown under the toolbar.
     var statusMessage = "Ready."
     /// Whether an operation is running.
@@ -28,12 +28,25 @@ final class IZAppModel {
     var applications: [IZVirtualApp] = []
     /// Human-readable stage of the last just-in-time attempt.
     var jitStatus = "Not requested."
+    /// Packages waiting for the bulk signing tray.
+    var signingQueue: [IZSigningQueueItem] = []
+    /// Signed packages retained for one-tap renewal.
+    var signedRecords: [IZSignedApplicationRecord] = []
+    /// Quick action the root scene should perform next.
+    var quickAction: IZQuickAction?
+    /// A certificate archive waiting for its password.
+    var pendingCertificateURL: URL?
+    /// Source address a shared link handed over, waiting for the Sources screen.
+    var pendingSharedSource: URL?
 
-    private let runtime: IZVirtualRuntime
+    /// Runtime engine shared by the library and the import queue.
+    let runtime: IZVirtualRuntime
     private let tunnel: IZLoopbackTunnel
     private let healer: IZAutoHealer
     private let backup: IZBackupManager
     private let downloader = IZPackageDownloader()
+    /// Preference key that retains the signed-package ledger.
+    static let recordsKey = "IZSignedApplicationRecords"
 
     init() {
         let root = IZAppPaths.runtimeRoot
@@ -45,6 +58,7 @@ final class IZAppModel {
             debugger: IZUnpairedDebugAttacher()
         )
         statusMessage = IZAppPaths.summary
+        signedRecords = Self.decodeRecords(UserDefaults.standard.data(forKey: Self.recordsKey))
     }
 
     /// Route an inbound link or file.
@@ -72,6 +86,7 @@ final class IZAppModel {
     func refresh() async {
         isBusy = true
         defer { isBusy = false }
+        await drainInbox()
         applications = await runtime.installedApplications()
         publishSharedState()
         statusMessage = applications.isEmpty
@@ -141,6 +156,62 @@ final class IZAppModel {
         }
     }
 
+    /// Download one chosen release from one source and install it.
+    func downloadVersion(_ offer: IZCatalogVersionOffer) async {
+        isBusy = true
+        defer { isBusy = false }
+        statusMessage = "Downloading \(offer.app.name) \(offer.version.version)."
+        do {
+            let package = try await downloader.download(offer.version.downloadURL, named: offer.app.packageName)
+            statusMessage = "Installing \(offer.app.name) \(offer.version.version)."
+            let app = try await runtime.install(package: package)
+            applications = await runtime.installedApplications()
+            publishSharedState()
+            statusMessage = "Installed \(app.displayName) \(offer.version.version)."
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Drain packages the share sheet deposited into the shared inbox.
+    func drainInbox() async {
+        let items = IZAppGroupStore.inbox()
+        guard !items.isEmpty else { return }
+        for item in items {
+            guard let container = IZAppGroup.containerURL else { continue }
+            let url = container.appendingPathComponent(item.relativePath)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            await importDroppedFile(url)
+        }
+        IZAppGroupStore.clearInbox()
+        if pendingSharedSource != nil {
+            route = .sources
+            statusMessage = "A shared source is waiting to be added."
+        }
+    }
+
+    /// Installed applications whose catalog entry serves a release the copy on
+    /// this device does not carry.
+    func availableUpdates(in catalog: IZCatalog) -> [IZCatalogEntry] {
+        catalog.entries.filter { entry in
+            guard let bundle = entry.app.bundleIdentifier?.lowercased(),
+                  let served = entry.app.latestVersion?.version else {
+                return false
+            }
+            return installedVersions(of: bundle).contains { $0 != served }
+        }
+    }
+
+    /// Versions on disk for every copy of `bundle`, read from the bundles.
+    private func installedVersions(of bundle: String) -> [String] {
+        applications
+            .filter { $0.sourceBundleIdentifier.lowercased() == bundle }
+            .compactMap { app in
+                let path = IZAppPaths.runtimeRoot.appendingPathComponent(app.bundlePath)
+                return try? IZBundleFacts(bundle: path).version
+            }
+    }
+
     /// Install a package into the virtual runtime.
     func install(package: URL) async {
         isBusy = true
@@ -150,6 +221,33 @@ final class IZAppModel {
             applications = await runtime.installedApplications()
             publishSharedState()
             statusMessage = "Installed \(app.displayName)."
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Clone an application into an isolated container.
+    func clone(_ app: IZVirtualApp, copyContainer: Bool) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let clone = try await runtime.clone(app, copyContainer: copyContainer)
+            applications = await runtime.installedApplications()
+            publishSharedState()
+            statusMessage = "Created \(clone.displayName)."
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Prepare an isolated launch plan and load its optional payload.
+    func launch(_ app: IZVirtualApp) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let plan = try await runtime.launchPlan(for: app)
+            _ = try await runtime.loadPayload(of: app)
+            statusMessage = "Prepared \(app.displayName) with \(plan.keychainAccessGroup)."
         } catch {
             statusMessage = IZDiagnostics.describe(error)
         }
@@ -187,13 +285,66 @@ final class IZAppModel {
         }
     }
 
+
+    /// Download a resolved package and place it in the signing tray.
+    func downloadDirectPackage(_ url: URL) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let name = url.lastPathComponent.isEmpty ? "package.ipa" : url.lastPathComponent
+            let package = try await downloader.download(url, named: name)
+            enqueuePackage(at: package)
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Resolve a pasted address for the Direct Link Import Bar.
+    func resolveDirectLink(_ text: String) async -> IZDirectLinkResolution {
+        do {
+            return try await IZDirectLinkResolver().resolve(text)
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+            return .unknown
+        }
+    }
+
+    /// Produce a permanent-trust package in the downloads directory.
+    func exportPermanentPackage(from package: URL) async -> URL? {
+        isBusy = true
+        defer { isBusy = false }
+        let output = IZAppPaths.downloadsDirectory
+            .appendingPathComponent("permanent-\(UUID().uuidString)")
+            .appendingPathExtension("ipa")
+        do {
+            let report = try await IZAppSigner().exportCoreTrust(package: package, output: output)
+            statusMessage = "Exported \(report.bundleIdentifier) for permanent trust."
+            return report.outputURL
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+            return nil
+        }
+    }
+
     // MARK: - Private
 
+    private static func decodeRecords(_ data: Data?) -> [IZSignedApplicationRecord] {
+        guard let data else {
+            return []
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([IZSignedApplicationRecord].self, from: data)) ?? []
+    }
+
+    // MARK: - Shared state
+
     /// Mirror the state the extensions read.
-    private func publishSharedState() {
+    func publishSharedState() {
         IZSharedStatePublisher.publish(
             applicationCount: applications.count,
             tunnelActive: tunnelActive
         )
+        IZSpotlightIndexer.index(applications)
     }
 }

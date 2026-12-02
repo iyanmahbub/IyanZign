@@ -16,8 +16,18 @@ struct IZDiscoverView: View {
     @Environment(IZAppModel.self)
     private var model
     @State private var query = ""
+    @State private var isEditingOrder = false
+    @AppStorage("IZDiscoverSectionOrder") private var storedOrder = "featured,new,recent,news"
 
     private let columns = [GridItem(.adaptive(minimum: 148), spacing: 16)]
+
+    private var sectionOrder: [String] {
+        let known = ["featured", "new", "recent", "news"]
+        let stored = storedOrder.split(separator: ",").map(String.init)
+        return known.sorted {
+            (stored.firstIndex(of: $0) ?? Int.max) < (stored.firstIndex(of: $1) ?? Int.max)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -25,12 +35,36 @@ struct IZDiscoverView: View {
                 if catalog.isEmpty {
                     emptyState
                 } else {
-                    featuredCarousel
-                    filterBar
-                    applicationGrid
+                    ForEach(sectionOrder, id: \.self) { section in
+                        switch section {
+                        case "featured":
+                            featuredCarousel
+                        case "new":
+                            filterBar
+                            applicationGrid
+                        case "recent":
+                            recentRow
+                        case "news":
+                            newsFeed
+                        default:
+                            EmptyView()
+                        }
+                    }
                 }
             }
             .padding(.vertical, 16)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isEditingOrder = true
+                } label: {
+                    Label("Arrange sections", systemImage: "rectangle.3.group")
+                }
+            }
+        }
+        .sheet(isPresented: $isEditingOrder) {
+            IZDiscoverOrderEditor(order: $storedOrder)
         }
         .navigationTitle("Discover")
         .navigationDestination(for: String.self) { identifier in
@@ -173,6 +207,65 @@ struct IZDiscoverView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var recentRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Recently updated")
+            if catalog.recentEntries.isEmpty {
+                Text("Nothing has been updated in the last two weeks.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(catalog.recentEntries.prefix(8)) { entry in
+                            NavigationLink(value: entry.id) {
+                                featuredCard(entry)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+        }
+    }
+
+    private var newsFeed: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("News")
+            if catalog.catalog.news.isEmpty {
+                Text("Sources have not published any news.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            } else {
+                ForEach(catalog.catalog.news.prefix(6)) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(item.title)
+                                .font(.subheadline.weight(.medium))
+                            Spacer(minLength: 8)
+                            if let date = item.date {
+                                Text(date, format: .dateTime.year().month().day())
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let caption = item.caption, !caption.isEmpty {
+                            Text(caption)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.title3.weight(.semibold))
@@ -204,6 +297,46 @@ struct IZIconView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+    }
+}
+
+/// Reorder the Discover sections. The order is stored as a comma list.
+private struct IZDiscoverOrderEditor: View {
+    @Binding var order: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var items: [String] {
+        order.split(separator: ",").map(String.init)
+    }
+
+    private var titles: [String: String] {
+        ["featured": "Featured", "new": "New & Updated", "recent": "Recently updated", "news": "News"]
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(items, id: \.self) { item in
+                    Text(titles[item] ?? item)
+                }
+                .onMove { source, destination in
+                    var updated = items
+                    updated.move(fromOffsets: source, toOffset: destination)
+                    order = updated.joined(separator: ",")
+                }
+            }
+            .navigationTitle("Section order")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    EditButton()
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 

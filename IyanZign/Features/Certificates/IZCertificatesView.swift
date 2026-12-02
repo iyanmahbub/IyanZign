@@ -13,10 +13,13 @@ import UniformTypeIdentifiers
 struct IZCertificatesView: View {
     @Environment(IZCredentialModel.self)
     private var credentials
+    @Environment(IZAppModel.self)
+    private var model
     @State private var isImportingArchive = false
     @State private var isImportingProfile = false
     @State private var pendingArchive: Data?
     @State private var isAskingPassword = false
+    @State private var isCompletingRemote = false
     @State private var password = ""
 
     private var archiveTypes: [UTType] {
@@ -29,6 +32,15 @@ struct IZCertificatesView: View {
 
     var body: some View {
         Form {
+            Section {
+                NavigationLink {
+                    WalletCertificateCardView()
+                        .environment(credentials)
+                        .environment(model)
+                } label: {
+                    Label("Wallet & Permanent Export", systemImage: "wallet.pass")
+                }
+            }
             certificateSection
             profileSection
             actionsSection
@@ -52,6 +64,31 @@ struct IZCertificatesView: View {
                     await importArchive()
                 }
             }
+        }
+        .sheet(isPresented: $isCompletingRemote) {
+            IZPasswordPromptSheet(password: $password) {
+                Task {
+                    await credentials.completePendingImport(password: password)
+                    password = ""
+                    isCompletingRemote = false
+                }
+            }
+        }
+        .onChange(of: model.pendingCertificateURL) { _, url in
+            guard let url else {
+                return
+            }
+            pendingArchive = read(url)
+            model.pendingCertificateURL = nil
+            password = ""
+            isAskingPassword = pendingArchive != nil
+        }
+        .onChange(of: credentials.pendingArchiveData) { _, data in
+            guard data != nil else {
+                return
+            }
+            password = ""
+            isCompletingRemote = true
         }
         .safeAreaInset(edge: .bottom) {
             statusBar
@@ -293,5 +330,6 @@ struct IZPasswordPromptSheet: View {
     NavigationStack {
         IZCertificatesView()
             .environment(IZCredentialModel())
+            .environment(IZAppModel())
     }
 }
