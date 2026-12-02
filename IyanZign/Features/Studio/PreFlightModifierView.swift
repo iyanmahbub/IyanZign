@@ -61,11 +61,11 @@ struct PreFlightModifierView: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("Photo to App Icon") {
+                    let iconTitle = configuration.iconPNGData == nil
+                        ? "Choose Photo"
+                        : "Replace Selected Photo"
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                        Label(
-                            configuration.iconPNGData == nil ? "Choose Photo" : "Replace Selected Photo",
-                            systemImage: "photo.on.rectangle"
-                        )
+                        Label(iconTitle, systemImage: "photo.on.rectangle")
                     }
                     if configuration.iconPNGData != nil {
                         Button("Remove Custom Icon", role: .destructive) {
