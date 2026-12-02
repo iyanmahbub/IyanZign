@@ -65,11 +65,11 @@ IyanZign/
 │   └── assets/
 │       └── logo.svg          # Brand mark
 ├── IyanZign/                 # Application target
-│   ├── App/                  # Scene entry point, deep-link routing, root shell
-│   ├── Features/             # Library, device, backup, and settings screens
-│   ├── Models/               # Observable state shared by every screen
-│   ├── Services/             # Engine adapters and container resolution
-│   └── Resources/            # Asset catalog shipped with the application
+│   ├── App/                  # Scene entry point, tab shell, deep-link routing
+│   ├── Features/             # Discover, Sources, Library, Certificates, Settings
+│   ├── Models/               # Observable catalog and runtime state
+│   ├── Services/             # Feed reader, downloader, engine adapters
+│   └── Resources/            # Asset catalog and the starter source list
 ├── IyanZignCore/             # Engine framework
 │   ├── CoreModule.swift      # Framework identity
 │   ├── CoreBridge.h          # Inline C surface

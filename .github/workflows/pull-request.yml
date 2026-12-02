@@ -85,10 +85,8 @@ jobs:
                           failures.append(f"forbidden identifier {match.group(0)!r} in {path}")
 
           if failures:
-              print("::group::Governance failures")
               for failure in failures:
-                  print(f"- {failure}")
-              print("::endgroup::")
+                  print(f"::error::{failure}")
               sys.exit(1)
           print(f"Governance checks passed for version {version}.")
           PY
@@ -162,7 +160,13 @@ jobs:
           if [[ -n "$PREFLIGHT_COMMIT_RANGE" ]] && git rev-parse --verify --quiet "${PREFLIGHT_COMMIT_RANGE%%..*}^{commit}" >/dev/null; then
             arguments+=(--commit-range "$PREFLIGHT_COMMIT_RANGE")
           fi
-          python3 Scripts/preflight_check.py ${arguments[@]+"${arguments[@]}"}
+          status=0
+          output="$(python3 Scripts/preflight_check.py ${arguments[@]+"${arguments[@]}"} 2>&1)" || status=$?
+          printf '%s\n' "$output"
+          if [[ "$status" -ne 0 ]]; then
+            printf '%s\n' "$output" | grep -E '^ +(FAIL|- )' | sed -E 's/^ +FAIL +/::error::check failed: /; s/^ +- /::error::/'
+            exit "$status"
+          fi
 
   repository-sync:
     name: Repository sync
