@@ -211,7 +211,7 @@ public actor IZAppIDQuotaManager {
         let created: IZPortalApplicationIdentifier
         do {
             created = try await portal.addApplicationIdentifier(name: name, bundleIdentifier: bundleIdentifier)
-        } catch let error as IZError where error isWeeklyLimit {
+        } catch let error as IZError where error.isWeeklyLimit {
             try await recordWeeklyLockout()
             throw error
         }

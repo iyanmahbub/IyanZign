@@ -35,9 +35,12 @@ public struct IZCryptoIdentity: @unchecked Sendable {
             throw IZError.authentication("the signing archive could not be opened (status \(status))")
         }
         guard let entries = items as? [[String: Any]], let first = entries.first,
-              let identity = first[kSecImportItemIdentity as String] as? SecIdentity else {
+              let rawIdentity = first[kSecImportItemIdentity as String],
+              CFGetTypeID(rawIdentity as CFTypeRef) == SecIdentityGetTypeID() else {
             throw IZError.authentication("the signing archive holds no identity")
         }
+        // The type identifier above proves the value is an identity.
+        let identity = unsafeDowncast(rawIdentity as AnyObject, to: SecIdentity.self)
         var certificate: SecCertificate?
         let copyStatus = SecIdentityCopyCertificate(identity, &certificate)
         guard copyStatus == errSecSuccess, let certificate else {

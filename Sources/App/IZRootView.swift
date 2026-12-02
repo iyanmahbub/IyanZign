@@ -10,7 +10,8 @@ import IyanZignCore
 import SwiftUI
 
 struct IZRootView: View {
-    @Environment(IZAppModel.self) private var model
+    @Environment(IZAppModel.self)
+    private var model
 
     private var routeSelection: Binding<IZRoute> {
         Binding(

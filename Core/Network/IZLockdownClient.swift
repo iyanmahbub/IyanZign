@@ -101,6 +101,22 @@ public actor IZLockdownClient {
         return ServiceEndpoint(port: port, requiresTLS: requiresTLS)
     }
 
+    /// Exchange one raw request and return the reply as property-list data.
+    ///
+    /// Callers that cross an isolation boundary use this form: the dictionary
+    /// shape never leaves the actor.
+    public func performEncoded(_ request: [String: Any]) async throws -> Data {
+        let reply = try await perform(request)
+        guard let data = try? PropertyListSerialization.data(
+            fromPropertyList: reply,
+            format: .xml,
+            options: 0
+        ) else {
+            throw IZError.protocolViolation("lockdown reply could not be encoded")
+        }
+        return data
+    }
+
     /// Exchange one raw request and return the reply.
     public func perform(_ request: [String: Any]) async throws -> [String: Any] {
         let payload = try PropertyListSerialization.data(fromPropertyList: request, format: .xml, options: 0)

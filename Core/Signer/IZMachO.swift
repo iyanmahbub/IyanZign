@@ -90,7 +90,7 @@ public enum IZMachO {
             throw IZError.signing("slice is not a thin Mach-O image")
         }
         let header = try readHeader(&reader, is64: magic == magic64)
-        if header.commandCount > 4_096 {
+        if header.commandCount > 4096 {
             throw IZError.signing("image declares \(header.commandCount) load commands")
         }
         var offset = header.commandsOffset

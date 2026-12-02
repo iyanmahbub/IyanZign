@@ -53,7 +53,7 @@ final class IZAppSignerTests: XCTestCase {
             identifier: "com.iyanzign.sample",
             teamIdentifier: "ABCDE12345",
             algorithm: .sha256,
-            pageSize: 4_096,
+            pageSize: 4096,
             executableSegmentLength: slice.count,
             isMainExecutable: true
         )
@@ -70,7 +70,7 @@ final class IZAppSignerTests: XCTestCase {
         _ = try header.readUInt32()
         let specialSlots = Int(try header.readUInt32())
         let codeSlots = Int(try header.readUInt32())
-        let pages = (slice.count + 4_095) / 4_096
+        let pages = (slice.count + 4095) / 4096
         XCTAssertEqual(codeSlots, pages, "one digest must be written per page")
         XCTAssertEqual(specialSlots, IZCodeDirectory.specialSlotCount, "the reserved slots must be present")
         XCTAssertEqual(hashOffset, first.count - pages * 32, "the hash area must sit at the end of the blob")

@@ -17,7 +17,7 @@ public final class IZLoopbackTunnelProvider: NEPacketTunnelProvider, @unchecked 
     // only shared state and it guards every field with a lock.
     private var relay: IZLoopbackRelay?
 
-    public override func startTunnel(
+    override public func startTunnel(
         options: [String: NSObject]?,
         completionHandler: @escaping (Error?) -> Void
     ) {
@@ -43,7 +43,7 @@ public final class IZLoopbackTunnelProvider: NEPacketTunnelProvider, @unchecked 
         }
     }
 
-    public override func stopTunnel(
+    override public func stopTunnel(
         with reason: NEProviderStopReason,
         completionHandler: @escaping () -> Void
     ) {

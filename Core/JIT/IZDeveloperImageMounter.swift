@@ -136,8 +136,7 @@ public struct IZLockdownTransportChannel: IZLockdownChannel {
             as? [String: Any] else {
             throw IZError.invalidInput("image service request is not a dictionary")
         }
-        let reply = try await client.perform(fields)
-        return try PropertyListSerialization.data(fromPropertyList: reply, format: .xml, options: 0)
+        return try await client.performEncoded(fields)
     }
 
     public func stream(_ payload: Data) async throws {

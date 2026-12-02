@@ -144,7 +144,7 @@ public actor IZAppSigner {
         let payload = try unpack(package, into: workRoot)
         let facts = try IZBundleFacts(bundle: payload.bundle)
         let counters = try signBundle(
-            at: bundle,
+            at: payload.bundle,
             facts: facts,
             identity: nil,
             entitlements: entitlements,

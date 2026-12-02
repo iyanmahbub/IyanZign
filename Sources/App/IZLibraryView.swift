@@ -10,7 +10,8 @@ import IyanZignCore
 import SwiftUI
 
 struct IZLibraryView: View {
-    @Environment(IZAppModel.self) private var model
+    @Environment(IZAppModel.self)
+    private var model
 
     var body: some View {
         List {

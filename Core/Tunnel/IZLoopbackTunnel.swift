@@ -32,7 +32,7 @@ public struct IZLoopbackTunnelConfiguration: Sendable, Equatable {
         subnetMask: String = "255.255.255.0",
         loopbackPort: UInt16 = 27_015,
         domainName: String = "iyanzign.local",
-        mtu: Int = 1_400
+        mtu: Int = 1400
     ) {
         self.tunnelAddress = tunnelAddress
         self.peerAddress = peerAddress
@@ -59,7 +59,7 @@ public struct IZLoopbackTunnelConfiguration: Sendable, Equatable {
             tunnelAddress: fields["tunnelAddress"] ?? "10.7.0.2",
             peerAddress: fields["peerAddress"] ?? "10.7.0.1",
             loopbackPort: UInt16(fields["loopbackPort"] ?? "27015") ?? 27_015,
-            mtu: Int(fields["mtu"] ?? "1400") ?? 1_400
+            mtu: Int(fields["mtu"] ?? "1400") ?? 1400
         )
     }
 }

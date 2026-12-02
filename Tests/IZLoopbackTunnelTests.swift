@@ -19,24 +19,24 @@ final class IZLoopbackTunnelTests: XCTestCase {
             peerAddress: "10.7.0.1",
             subnetMask: "255.255.255.0",
             loopbackPort: 27_015,
-            mtu: 1_280
+            mtu: 1280
         )
         let settings = IZTunnelSettingsFactory.settings(for: configuration)
         XCTAssertEqual(settings.tunnelRemoteAddress, "10.7.0.1", "the remote address must be the peer")
         XCTAssertEqual(settings.ipv4Settings?.addresses ?? [], ["10.7.0.2"], "the tunnel address must be applied")
         XCTAssertEqual(settings.ipv4Settings?.includedRoutes?.count, 1, "only the service address is routed")
-        XCTAssertEqual(settings.mtu?.intValue, 1_280, "the MTU must be applied")
+        XCTAssertEqual(settings.mtu?.intValue, 1280, "the MTU must be applied")
         XCTAssertEqual(settings.dnsSettings?.servers ?? [], ["10.7.0.2"], "the tunnel must answer for its domain")
     }
 
     func testConfigurationRoundTripsThroughProtocolConfiguration() {
-        let original = IZLoopbackTunnelConfiguration(loopbackPort: 62_078, mtu: 1_300)
+        let original = IZLoopbackTunnelConfiguration(loopbackPort: 62_078, mtu: 1300)
         let protocolConfiguration = NETunnelProviderProtocol()
         protocolConfiguration.providerConfiguration = original.providerFields
         let restored = IZLoopbackTunnelConfiguration(protocolConfiguration: protocolConfiguration)
         XCTAssertEqual(restored.tunnelAddress, original.tunnelAddress, "the address must survive")
         XCTAssertEqual(restored.loopbackPort, 62_078, "the port must survive")
-        XCTAssertEqual(restored.mtu, 1_300, "the MTU must survive")
+        XCTAssertEqual(restored.mtu, 1300, "the MTU must survive")
     }
 
     func testConfigurationFallsBackToDefaults() {

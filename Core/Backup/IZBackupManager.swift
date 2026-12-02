@@ -161,7 +161,7 @@ public actor IZBackupManager {
 
     /// Capture a signing certificate and its password as one entry.
     public func certificateItem(name: String, p12: Data, password: String) throws -> IZBackupItem {
-        let payload = IZBackupSealer.seal(p12, password: password, iterations: Self.iterations)
+        let payload = try IZBackupSealer.seal(p12, password: password, iterations: Self.iterations)
         return IZBackupItem(kind: .certificate, name: name, payload: payload, createdAt: clock())
     }
 }

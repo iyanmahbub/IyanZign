@@ -31,7 +31,7 @@ public struct IZCodeDirectoryRequest: Sendable {
         identifier: String,
         teamIdentifier: String? = nil,
         algorithm: IZDigest.Algorithm = .sha256,
-        pageSize: Int = 4_096,
+        pageSize: Int = 4096,
         executableSegmentOffset: Int = 0,
         executableSegmentLength: Int = 0,
         isMainExecutable: Bool = false
@@ -101,13 +101,15 @@ public enum IZCodeDirectory {
 
         let header = headerBytes(
             request: request,
-            totalLength: totalLength,
-            hashOffset: hashOffset,
-            identifierOffset: identifierOffset,
-            teamOffset: teamOffset,
-            pageCount: pageHashes.count,
-            codeLimit: codeLimit,
-            flags: flags
+            layout: HeaderLayout(
+                totalLength: totalLength,
+                hashOffset: hashOffset,
+                identifierOffset: identifierOffset,
+                teamOffset: teamOffset,
+                pageCount: pageHashes.count,
+                codeLimit: codeLimit,
+                flags: flags
+            )
         )
         var output = header
         output.append(identifier)
@@ -190,16 +192,25 @@ public enum IZCodeDirectory {
 
     // MARK: - Private
 
-    private static func headerBytes(
-        request: IZCodeDirectoryRequest,
-        totalLength: Int,
-        hashOffset: Int,
-        identifierOffset: Int,
-        teamOffset: Int,
-        pageCount: Int,
-        codeLimit: Int,
-        flags: UInt32
-    ) -> Data {
+    /// Offsets and counts written into the code directory header.
+    private struct HeaderLayout {
+        var totalLength: Int
+        var hashOffset: Int
+        var identifierOffset: Int
+        var teamOffset: Int
+        var pageCount: Int
+        var codeLimit: Int
+        var flags: UInt32
+    }
+
+    private static func headerBytes(request: IZCodeDirectoryRequest, layout: HeaderLayout) -> Data {
+        let totalLength = layout.totalLength
+        let hashOffset = layout.hashOffset
+        let identifierOffset = layout.identifierOffset
+        let teamOffset = layout.teamOffset
+        let pageCount = layout.pageCount
+        let codeLimit = layout.codeLimit
+        let flags = layout.flags
         let algorithm = request.algorithm
         var writer = IZBinaryWriter()
         writer.append(directoryMagic)

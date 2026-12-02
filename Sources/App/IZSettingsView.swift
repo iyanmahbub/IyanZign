@@ -11,7 +11,8 @@ import SwiftUI
 
 struct IZSettingsView: View {
     let route: IZRoute
-    @Environment(IZAppModel.self) private var model
+    @Environment(IZAppModel.self)
+    private var model
     @State private var password = ""
 
     var body: some View {

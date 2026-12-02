@@ -117,7 +117,7 @@ public actor IZAnisetteClient {
                 record(failure: error, on: server)
             } catch {
                 lastError = IZError.transport(error.localizedDescription)
-                record(failure: lastError, on: server)
+                record(failure: IZError.wrap(lastError, as: IZError.transport), on: server)
             }
         }
         throw IZError.wrap(lastError, as: IZError.authentication)
