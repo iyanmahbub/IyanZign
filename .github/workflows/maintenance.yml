@@ -186,9 +186,8 @@ jobs:
 
           echo "### Storage" >> "$summary"
           echo >> "$summary"
-          cache_bytes="$(gh cache list --limit 100 --json sizeInBytes --jq '[.[].sizeInBytes] | add // 0')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '"- Cache entries: \(.total_count) (\([.actions_caches[].size_in_bytes] | add // 0 | . / 1048576 | floor) MiB)"' >> "$summary"
           artifact_count="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts" --jq '.total_count')"
-          echo "- Cache entries: $(gh cache list --limit 100 --json id --jq 'length') ($(awk "BEGIN {printf \"%.1f\", $cache_bytes / 1048576}") MiB)" >> "$summary"
           echo "- Artifacts stored: $artifact_count" >> "$summary"
           echo >> "$summary"
 

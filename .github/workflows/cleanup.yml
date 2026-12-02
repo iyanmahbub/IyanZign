@@ -132,7 +132,7 @@ jobs:
                 act "delete cache $id" gh api -X DELETE "repos/$repo/actions/caches/$id"
                 count=$((count + 1))
               fi
-            done < <(gh cache list --limit 500 --json id,createdAt --jq '.[] | [.id, .createdAt] | @tsv')
+            done < <(gh api "repos/$repo/actions/caches" --paginate --jq '.actions_caches[] | [.id, .created_at] | @tsv')
             [[ "$count" == "0" ]] && echo "- None" >> "$summary"
           else
             echo "- Skipped" >> "$summary"
