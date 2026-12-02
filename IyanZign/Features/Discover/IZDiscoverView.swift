@@ -329,9 +329,11 @@ private struct IZDiscoverOrderEditor: View {
             }
             .navigationTitle("Section order")
             .toolbar {
+                #if os(iOS)
                 ToolbarItem(placement: .primaryAction) {
                     EditButton()
                 }
+                #endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         dismiss()

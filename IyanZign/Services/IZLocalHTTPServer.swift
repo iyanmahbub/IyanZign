@@ -287,7 +287,8 @@ final class IZLocalHTTPServer {
                 0,
                 NI_NUMERICHOST
             )
-            address = String(cString: hostname)
+            let bytes = hostname.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+            address = String(decoding: bytes, as: UTF8.self)
         }
         return address
     }

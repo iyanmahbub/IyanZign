@@ -288,7 +288,7 @@ actor IZPackagePreflight {
         return selection.extensionBundleIdentifiers.contains(identifier)
     }
 
-    private func appExtensions(in bundle: URL) {
+    private func appExtensions(in bundle: URL) -> [URL] {
         let plugins = bundle.appendingPathComponent("PlugIns", isDirectory: true)
         let entries = (try? fileManager.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)) ?? []
         return entries.filter { $0.pathExtension == "appex" }
