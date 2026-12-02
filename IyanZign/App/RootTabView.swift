@@ -48,8 +48,7 @@ struct RootTabView: View {
             }
     }
 
-    @ViewBuilder
-    private var shell: some View {
+    @ViewBuilder private var shell: some View {
         #if os(macOS)
         NavigationSplitView {
             List(preferences.visibleRoutes, id: \.self, selection: sidebarSelection) { route in
