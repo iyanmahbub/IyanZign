@@ -40,6 +40,16 @@ struct RootTabView: View {
     }
 
     var body: some View {
+        shell
+            .onChange(of: preferences.visibleRoutes) { _, routes in
+                if !routes.contains(model.route), let first = routes.first {
+                    model.route = first
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var shell: some View {
         #if os(macOS)
         NavigationSplitView {
             List(preferences.visibleRoutes, id: \.self, selection: sidebarSelection) { route in
@@ -64,11 +74,6 @@ struct RootTabView: View {
             }
         }
         #endif
-        .onChange(of: preferences.visibleRoutes) { _, routes in
-            if !routes.contains(model.route), let first = routes.first {
-                model.route = first
-            }
-        }
     }
 
     @ViewBuilder
