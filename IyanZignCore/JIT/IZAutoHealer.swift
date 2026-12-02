@@ -111,8 +111,12 @@ public actor IZAutoHealer {
             return try await run(target: target)
         } catch {
             IZDiagnostics.failure(error, category: .jit)
-            transition(.failed, message: IZDiagnostics.describe(error))
-            throw IZError.wrap(error, as: IZError.runtime)
+            // A step that fails inside the sequence is a runtime failure even
+            // when the step itself reported a narrower boundary, so the code the
+            // interface sees names the pipeline. The reason is preserved.
+            let reason = IZDiagnostics.describe(error)
+            transition(.failed, message: reason)
+            throw IZError.runtime(reason)
         }
     }
 
