@@ -1,0 +1,100 @@
+name: Bug report
+description: Report a defect in IyanZign so it can be reproduced and fixed.
+title: "[Bug]: "
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to file a bug report.
+        Please fill in every section so the defect can be reproduced quickly.
+        Write in English only. Do not use this form for security concerns;
+        follow `SECURITY.md` instead.
+  - type: input
+    id: version
+    attributes:
+      label: IyanZign version
+      description: The version shown in the application, or the tag name.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - iOS
+        - iPadOS
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "iOS 18.2, macOS 15.2"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      description: Hardware where the defect was observed, or "Any".
+      placeholder: "iPhone 16 Pro, MacBook Pro 14-inch"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the defect.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from a fresh launch where possible.
+      placeholder: |
+        1. Launch IyanZign
+        2. Open …
+        3. Observe …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or diagnostics
+      description: Console output, crash reports, or screenshots. Remove any personal data first.
+      render: shell
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that helps understand the problem.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I have searched existing issues and found no duplicate.
+          required: true
+        - label: I am running the latest release or the `main` branch.
+          required: true
+        - label: I have removed all personal and sensitive data from attachments.
+          required: true

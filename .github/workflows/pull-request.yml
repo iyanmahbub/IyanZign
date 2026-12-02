@@ -1,0 +1,249 @@
+name: Pull Request
+# Runs on every push to main and every pull request targeting main. It is the
+# single workflow other automation keys off: its name must remain exactly
+# "Pull Request" because the CI Automerge and CI Diagnostics workflows
+# subscribe to it by name through workflow_run.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  governance:
+    name: Governance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify version, changelog, directory hierarchy, and footprint
+        shell: bash
+        env:
+          FOOTPRINT_DENYLIST: ${{ vars.FOOTPRINT_DENYLIST }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          failures: list[str] = []
+          skipped_directories = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
+
+          # 1. VERSION holds a semantic version.
+          version = open("VERSION", encoding="utf-8").read().strip()
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              failures.append(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+
+          # 2. CHANGELOG opens with the mandated header and keeps an Unreleased section.
+          changelog = open("CHANGELOG.md", encoding="utf-8").read()
+          if not changelog.startswith("# Changelog\n\nAll notable changes to **IyanZign** will be documented in this file.\n"):
+              failures.append("CHANGELOG.md must open with the mandated header")
+          if "## [Unreleased]" not in changelog:
+              failures.append("CHANGELOG.md must contain an [Unreleased] section")
+
+          # 3. No single-child nested directories anywhere in the repository.
+          for root, directories, files in os.walk("."):
+              directories[:] = sorted(d for d in directories if d not in skipped_directories)
+              if len(directories) == 1 and not files:
+                  failures.append(f"single-child nested directory: {os.path.join(root, directories[0])}")
+
+          # 4. Optional denylist of forbidden identifiers supplied as a repository variable.
+          denylist = [token.strip() for token in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if token.strip()]
+          if denylist:
+              pattern = re.compile("|".join(re.escape(token) for token in denylist), re.IGNORECASE)
+              for root, directories, files in os.walk("."):
+                  directories[:] = [d for d in directories if d not in skipped_directories]
+                  for name in files:
+                      path = os.path.join(root, name)
+                      try:
+                          text = open(path, encoding="utf-8", errors="strict").read()
+                      except (UnicodeDecodeError, OSError):
+                          continue
+                      match = pattern.search(text)
+                      if match:
+                          failures.append(f"forbidden identifier {match.group(0)!r} in {path}")
+
+          if failures:
+              print("::group::Governance failures")
+              for failure in failures:
+                  print(f"- {failure}")
+              print("::endgroup::")
+              sys.exit(1)
+          print(f"Governance checks passed for version {version}.")
+          PY
+
+      - name: Verify structured commit messages across the pull request
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 Scripts/preflight_check.py --only commits --commit-range "$BASE_SHA..$HEAD_SHA"
+
+      - name: Verify the pull request description
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          description="$RUNNER_TEMP/description.md"
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$description"
+          python3 Scripts/preflight_check.py --message-file "$description"
+
+      - name: Compile repository scripts
+        run: python3 -m compileall -q Scripts
+
+      - name: Parse every workflow and template as YAML
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob
+          import sys
+
+          import yaml
+
+          files = sorted(
+              glob.glob(".github/workflows/*.yml")
+              + glob.glob(".github/workflows/*.yaml")
+              + glob.glob(".github/ISSUE_TEMPLATE/*.yml")
+              + [".github/dependabot.yml", ".swiftlint.yml"]
+          )
+          for path in files:
+              with open(path, encoding="utf-8") as handle:
+                  yaml.safe_load(handle)
+              print(f"parsed {path}")
+          print(f"{len(files)} YAML files parsed successfully.")
+          PY
+
+      - name: Confirm the hooks directory contains no active hooks
+        run: |
+          set -euo pipefail
+          active="$(find .git/hooks -maxdepth 1 -type f ! -name '*.sample' 2>/dev/null | wc -l | tr -d ' ')"
+          if [[ "$active" != "0" ]]; then
+            echo "::error::Active git hooks are not permitted in this repository."
+            find .git/hooks -maxdepth 1 -type f ! -name '*.sample' -print
+            exit 1
+          fi
+          echo "No active git hooks present."
+
+      - name: Run the preflight suite
+        shell: bash
+        env:
+          FOOTPRINT_DENYLIST: ${{ vars.FOOTPRINT_DENYLIST }}
+          PREFLIGHT_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: |
+          set -euo pipefail
+          arguments=()
+          if [[ -n "$PREFLIGHT_COMMIT_RANGE" ]] && git rev-parse --verify --quiet "${PREFLIGHT_COMMIT_RANGE%%..*}^{commit}" >/dev/null; then
+            arguments+=(--commit-range "$PREFLIGHT_COMMIT_RANGE")
+          fi
+          python3 Scripts/preflight_check.py ${arguments[@]+"${arguments[@]}"}
+
+  repository-sync:
+    name: Repository sync
+    # Runs on every push to main and on same-repository pull requests. When the
+    # identity referenced by README.md and Docs/ differs from github.repository
+    # (the owner or the repository was renamed or transferred), the rebrand
+    # utility rewrites every URL, badge, meta tag, and slug and the result is
+    # committed with a structured, trailer-free message under the owner-derived
+    # identity. Pull requests from other repositories cannot receive commits.
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Synchronize the repository identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          AUTOMATION_NAME: ${{ github.repository_owner }}
+          AUTOMATION_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          owner="${TARGET_REPOSITORY%%/*}"
+          slug="${TARGET_REPOSITORY#*/}"
+          if python3 Scripts/rebrand_repo.py --owner "$owner" --repo "$slug" --check; then
+            echo "Documentation already references $TARGET_REPOSITORY; nothing to synchronize."
+            exit 0
+          fi
+          # The owner id rebuilds the noreply contact addresses; it is looked
+          # up, never written down.
+          owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null || true)"
+          arguments=(--owner "$owner" --repo "$slug")
+          if [[ -n "$owner_id" ]]; then arguments+=(--owner-id "$owner_id"); fi
+          python3 Scripts/rebrand_repo.py ${arguments[@]+"${arguments[@]}"}
+          python3 Scripts/preflight_check.py --only document_links,footprint,identity
+          rm -f .git/hooks/*
+          git config user.name "$AUTOMATION_NAME"
+          git config user.email "$AUTOMATION_EMAIL"
+          git add -A
+          body="$(printf '%s\n' \
+            "- Rewrite every URL, badge, meta tag, and slug to $TARGET_REPOSITORY because the repository was renamed or transferred" \
+            "- Verified by the preflight before pushing, with no trailers")"
+          git commit --no-verify -m "chore: synchronize repository identity after rename" -m "$body"
+          git push origin "HEAD:$BRANCH"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # Commits pushed with the workflow token do not trigger a new run;
+            # start one so the new head carries check runs.
+            gh workflow run pull-request.yml --ref "$BRANCH" \
+              || echo "::notice title=Re-run unavailable::Start the Pull Request workflow for the new head manually."
+          fi
+          echo "::notice title=Repository synchronized::Documentation now references $TARGET_REPOSITORY; committed to $BRANCH."
+
+  build-ios:
+    name: iOS and iPadOS
+    needs: governance
+    uses: ./.github/workflows/_build-and-package.yml
+    with:
+      platform: iOS
+      configuration: Debug
+      run-tests: true
+      lint: true
+
+  build-macos:
+    name: macOS
+    needs: governance
+    uses: ./.github/workflows/_build-and-package.yml
+    with:
+      platform: macOS
+      configuration: Debug
+      run-tests: true
+      lint: false

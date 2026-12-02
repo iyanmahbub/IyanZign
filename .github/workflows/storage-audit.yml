@@ -1,0 +1,180 @@
+name: Storage Audit
+
+# Non-Destructive Audit Mode. Inventories releases, tags, branches, workflow
+# runs and their logs, artifacts, and caches on a monthly schedule and reports
+# what has aged past the threshold. This workflow holds read-only permissions
+# and never deletes anything: no release, tag, branch, workflow run, log,
+# artifact, or cache is removed here or anywhere else in automation. Removals
+# are a manual operator decision taken outside the pipeline.
+
+on:
+  schedule:
+    - cron: "0 5 1 * *"
+  workflow_dispatch:
+    inputs:
+      older_than_days:
+        description: Age threshold in days; items older than this are flagged for review.
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: storage-audit
+  cancel-in-progress: false
+
+env:
+  OLDER_THAN_DAYS: ${{ github.event_name == 'schedule' && '30' || inputs.older_than_days }}
+
+jobs:
+  audit:
+    name: Audit repository storage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Audit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PAGER: cat
+        run: |
+          set -euo pipefail
+          summary="$GITHUB_STEP_SUMMARY"
+          repo="$GITHUB_REPOSITORY"
+          server="${GITHUB_SERVER_URL:-https://github.com}"
+          threshold_epoch=$(( $(date -u +%s) - OLDER_THAN_DAYS * 86400 ))
+
+          epoch_of() { date -u -d "$1" +%s 2>/dev/null || echo 0; }
+          human_size() {
+            awk -v b="$1" 'BEGIN {
+              split("B KiB MiB GiB TiB", u, " "); s = b + 0; i = 1
+              while (s >= 1024 && i < 5) { s /= 1024; i++ }
+              printf "%.1f %s", s, u[i]
+            }'
+          }
+          section() { echo "### $1" >> "$summary"; echo >> "$summary"; }
+          line() { echo "- $1" >> "$summary"; }
+
+          echo "## Storage audit — $(date -u +%Y-%m-%d)" >> "$summary"
+          echo >> "$summary"
+          echo "Threshold: ${OLDER_THAN_DAYS} days · Mode: non-destructive (report only)" >> "$summary"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Releases
+          # ------------------------------------------------------------------
+          section "Releases"
+          release_count=0; asset_count=0; asset_bytes=0
+          while IFS=$'\t' read -r tag draft prerelease assets bytes; do
+            [[ -z "$tag" ]] && continue
+            release_count=$((release_count + 1))
+            asset_count=$((asset_count + assets))
+            asset_bytes=$((asset_bytes + bytes))
+            flags=""
+            [[ "$draft" == "true" ]] && flags="${flags}, draft"
+            [[ "$prerelease" == "true" ]] && flags="${flags}, pre-release"
+            line "[${tag}](${server}/${repo}/releases/tag/${tag}) — ${assets} asset(s), $(human_size "$bytes")${flags}"
+          done < <(gh api "repos/$repo/releases" --paginate --jq '.[] | [.tag_name, .draft, .prerelease, (.assets | length), ([.assets[].size] | add // 0)] | @tsv')
+          line "Total: ${release_count} release(s), ${asset_count} asset(s), $(human_size "$asset_bytes")"
+          line "Action: none (releases and their assets are never deleted)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Tags
+          # ------------------------------------------------------------------
+          section "Tags"
+          tag_count=0; orphan_tags=0
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] && continue
+            tag_count=$((tag_count + 1))
+            if ! gh api "repos/$repo/releases/tags/${tag}" --jq .tag_name >/dev/null 2>&1; then
+              orphan_tags=$((orphan_tags + 1))
+              line "\`${tag}\` has no release"
+            fi
+          done < <(gh api "repos/$repo/tags" --paginate --jq '.[].name')
+          [[ "$tag_count" == "0" ]] && line "None"
+          line "Total: ${tag_count} tag(s), ${orphan_tags} without a release"
+          line "Action: none (tags are never deleted)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Branches
+          # ------------------------------------------------------------------
+          section "Branches"
+          default_branch="$(gh api "repos/$repo" --jq .default_branch)"
+          branch_total=0; merged_total=0; protected_total=0
+          while IFS=$'\t' read -r branch protected; do
+            [[ -z "$branch" ]] && continue
+            branch_total=$((branch_total + 1))
+            [[ "$protected" == "true" ]] && protected_total=$((protected_total + 1))
+            [[ "$branch" == "$default_branch" ]] && continue
+            status="$(gh api "repos/$repo/compare/${default_branch}...${branch}" --jq '.status' 2>/dev/null || echo unknown)"
+            if [[ "$status" == "behind" || "$status" == "identical" ]]; then
+              merged_total=$((merged_total + 1))
+              line "\`${branch}\` is fully contained in \`${default_branch}\` (candidate for manual review)"
+            fi
+          done < <(gh api "repos/$repo/branches" --paginate --jq '.[] | [.name, .protected] | @tsv')
+          line "Total: ${branch_total} branch(es), ${protected_total} protected, ${merged_total} fully merged into \`${default_branch}\`"
+          line "Action: none (branches are never deleted)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Workflow runs and logs
+          # ------------------------------------------------------------------
+          section "Workflow runs"
+          run_total=0; run_old=0; run_failed=0
+          while IFS=$'\t' read -r id status conclusion created name; do
+            [[ -z "$id" || "$id" == "null" ]] && continue
+            run_total=$((run_total + 1))
+            [[ "$conclusion" == "failure" ]] && run_failed=$((run_failed + 1))
+            if [[ "$status" == "completed" && "$(epoch_of "$created")" -lt "$threshold_epoch" ]]; then
+              run_old=$((run_old + 1))
+            fi
+          done < <(gh api "repos/$repo/actions/runs" --paginate --jq '.workflow_runs[] | [.id, .status, (.conclusion // ""), .created_at, .name] | @tsv')
+          line "Total: ${run_total} run(s), ${run_failed} failed, ${run_old} completed more than ${OLDER_THAN_DAYS} days ago"
+          line "History: [Actions](${server}/${repo}/actions)"
+          line "Action: none (runs and their logs are never deleted)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Artifacts
+          # ------------------------------------------------------------------
+          section "Artifacts"
+          artifact_total=0; artifact_bytes=0; artifact_old=0; artifact_expired=0
+          while IFS=$'\t' read -r id name bytes created expired; do
+            [[ -z "$id" || "$id" == "null" ]] && continue
+            artifact_total=$((artifact_total + 1))
+            artifact_bytes=$((artifact_bytes + bytes))
+            [[ "$expired" == "true" ]] && artifact_expired=$((artifact_expired + 1))
+            [[ "$(epoch_of "$created")" -lt "$threshold_epoch" ]] && artifact_old=$((artifact_old + 1))
+          done < <(gh api "repos/$repo/actions/artifacts" --paginate --jq '.artifacts[] | [.id, .name, .size_in_bytes, .created_at, .expired] | @tsv')
+          line "Total: ${artifact_total} artifact(s), $(human_size "$artifact_bytes"), ${artifact_expired} expired, ${artifact_old} older than ${OLDER_THAN_DAYS} days"
+          line "Action: none (artifacts are never deleted; they expire on their own retention schedule)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Caches
+          # ------------------------------------------------------------------
+          section "Caches"
+          cache_total=0; cache_bytes=0; cache_old=0
+          while IFS=$'\t' read -r id key bytes created; do
+            [[ -z "$id" || "$id" == "null" ]] && continue
+            cache_total=$((cache_total + 1))
+            cache_bytes=$((cache_bytes + bytes))
+            [[ "$(epoch_of "$created")" -lt "$threshold_epoch" ]] && cache_old=$((cache_old + 1))
+          done < <(gh api "repos/$repo/actions/caches" --paginate --jq '.actions_caches[] | [.id, .key, .size_in_bytes, .created_at] | @tsv')
+          line "Total: ${cache_total} cache entr(ies), $(human_size "$cache_bytes"), ${cache_old} older than ${OLDER_THAN_DAYS} days"
+          line "Action: none (caches are never deleted; they evict on their own policy)"
+          echo >> "$summary"
+
+          # ------------------------------------------------------------------
+          # Repository footprint
+          # ------------------------------------------------------------------
+          section "Repository"
+          size_kib="$(gh api "repos/$repo" --jq .size)"
+          line "Tracked repository size: $(human_size $((size_kib * 1024)))"
+          line "Default branch: \`${default_branch}\`"
+          echo >> "$summary"
+          echo "_Non-Destructive Audit Mode: this workflow issued read-only requests. Nothing was deleted._" >> "$summary"

@@ -1,0 +1,127 @@
+name: CI Automerge
+# Squash and merge standard: a pull request carrying the `auto-merge` label is
+# merged with `gh pr merge --squash --delete-branch` as soon as every check is
+# green and its description follows the structured-message standard. The
+# squash commit message is the pull request title plus its bullets, so main
+# keeps a linear history of atomic, structured commits.
+
+on:
+  pull_request_target:
+    types:
+      - labeled
+  workflow_run:
+    workflows:
+      - Pull Request
+    types:
+      - completed
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  squash-merge:
+    name: Squash and merge
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'auto-merge') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the default branch for the validation script
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve the pull request
+        id: pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request_target" ]]; then
+            number="$PR_NUMBER"
+          else
+            number="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number')"
+          fi
+          if [[ -z "$number" || "$number" == "null" ]]; then
+            echo "number=" >> "$GITHUB_OUTPUT"
+            echo "No open pull request found."
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "Pull request: #$number"
+
+      - name: Confirm the label, state, and green checks
+        id: eligibility
+        if: steps.pr.outputs.number != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          echo "eligible=false" >> "$GITHUB_OUTPUT"
+          view="$(gh pr view "$PR_NUMBER" --json state,isDraft,labels,mergeable)"
+          state="$(jq -r .state <<< "$view")"
+          draft="$(jq -r .isDraft <<< "$view")"
+          mergeable="$(jq -r .mergeable <<< "$view")"
+          labelled="$(jq -r '[.labels[].name] | index("auto-merge") != null' <<< "$view")"
+          if [[ "$state" != "OPEN" || "$draft" == "true" ]]; then
+            echo "Pull request is not open and ready."
+            exit 0
+          fi
+          if [[ "$labelled" != "true" ]]; then
+            echo "Pull request does not carry the auto-merge label."
+            exit 0
+          fi
+          if [[ "$mergeable" == "CONFLICTING" ]]; then
+            echo "::notice title=Conflicts::Pull request #$PR_NUMBER has merge conflicts; auto-merge left disarmed."
+            exit 0
+          fi
+          # The command exits non-zero when a check failed; keep its JSON either way.
+          checks="$(gh pr checks "$PR_NUMBER" --json name,state 2>/dev/null || true)"
+          pending="$(jq -r '[.[] | select(.state != "SUCCESS" and .state != "SKIPPED" and .state != "NEUTRAL")] | length' <<< "$checks")"
+          if [[ "$pending" != "0" ]]; then
+            echo "Checks pending or failing: $pending"
+            exit 0
+          fi
+          # The description becomes the squash commit message, so it must meet
+          # the structured-message standard (Conventional title, two to five
+          # bullets, no trailers) before anything is merged.
+          title="$(gh pr view "$PR_NUMBER" --json title --jq .title)"
+          body="$(gh pr view "$PR_NUMBER" --json body --jq .body)"
+          description="$RUNNER_TEMP/description.md"
+          printf '%s\n\n%s\n' "$title" "$body" > "$description"
+          if ! python3 Scripts/preflight_check.py --message-file "$description"; then
+            echo "::notice title=Description rejected::Pull request #$PR_NUMBER description does not follow the structured-message standard; squash-merge withheld."
+            exit 0
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "All checks green and description valid; eligible for squash-merge."
+
+      - name: Squash and merge
+        if: steps.eligibility.outputs.eligible == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          title="$(gh pr view "$PR_NUMBER" --json title --jq .title)"
+          body="$(gh pr view "$PR_NUMBER" --json body --jq .body)"
+          arguments=(--squash --delete-branch --subject "$title")
+          if [[ -n "$body" ]]; then arguments+=(--body "$body"); fi
+          gh pr merge "$PR_NUMBER" "${arguments[@]}" --repo "$GITHUB_REPOSITORY"
+          echo "::notice title=Squash-merged::Pull request #$PR_NUMBER merged into main with its title and bullets as the commit message; branch deleted."
