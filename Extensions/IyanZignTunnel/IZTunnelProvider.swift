@@ -15,4 +15,4 @@ import NetworkExtension
 /// `NSExtensionPrincipalClass` names this type, and the application starts it
 /// through `NETunnelProviderManager` with the identifier
 /// `com.iyanzign.app.tunnel`.
-final class IZTunnelProvider: IZLoopbackTunnelProvider {}
+final class IZTunnelProvider: IZLoopbackTunnelProvider, @unchecked Sendable {}
