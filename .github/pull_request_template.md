@@ -25,7 +25,7 @@
 
 - [ ] Commit history is linear and every commit was created with
       `git commit --no-verify -s` after `rm -f .git/hooks/*`
-- [ ] No co-author, generated-by, or tool-attribution trailers anywhere
+- [ ] Every commit message is trailer-free (no `Signed-off-by`, `Co-authored-by`, or other `Token: value` footer)
 - [ ] All text is strict, idiomatic English with no external project names,
       upstream fork mentions, or automated-tool attribution
 - [ ] No single-child nested directories were introduced; every new directory

@@ -30,7 +30,7 @@ APP_GROUP           := group.com.iyanzign.app
 # transfer of the repository never leaves a stale owner or slug behind.
 REMOTE_URL          := $(shell git remote get-url origin 2>/dev/null)
 REPOSITORY          := $(patsubst %.git,%,$(notdir $(REMOTE_URL)))
-OWNER               := $(shell git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$$##')
+OWNER               := $(or $(GITHUB_REPOSITORY_OWNER),$(shell git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$$##'))
 
 VERSION_FILE        := VERSION
 VERSION             := $(shell cat $(VERSION_FILE) 2>/dev/null | tr -d '[:space:]')
@@ -90,7 +90,7 @@ endef
 # Targets
 # ---------------------------------------------------------------------------
 .PHONY: help setup lint format analyze build build-macos test archive export \
-        validate notes feeds preflight rebrand governance commit version clean
+        validate notes feeds preflight rebrand governance identity commit version clean
 
 help: ## Show every available target
 	@awk 'BEGIN { FS = ":.*##"; printf "\nIyanZign %s (build %s, %s)\n\n", "$(VERSION)", "$(BUILD_NUMBER)", "$(GIT_SHA)" } \
@@ -187,20 +187,23 @@ governance: ## Verify repository governance (version, changelog, hooks, history)
 	@grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
 	@grep -q '^## \[Unreleased\]' CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks cleared"
 	@$(PYTHON) -m compileall -q Scripts && echo "governance: Scripts compile cleanly"
-	@if git log --format='%B' | grep -qiE '^[[:space:]]*co-authored-by:'; then \
-		echo "History contains co-author trailers; rewrite the offending commits."; exit 1; \
-	fi
-	@echo "governance: no co-author trailers in history"
+	@$(PYTHON) Scripts/preflight_check.py --only commits --commit-range HEAD --quiet && echo "governance: no commit trailers in history"
 	@$(PYTHON) Scripts/preflight_check.py
 	@echo "governance: preflight passed"
 
-commit: ## Commit staged changes with the mandated flags — make commit MSG="type(scope): subject"
-	@if [ -z "$(MSG)" ]; then echo 'Usage: make commit MSG="type(scope): subject"'; exit 1; fi
+identity: ## Derive user.name and the noreply user.email from the origin remote (never hardcoded)
 	@rm -f .git/hooks/*
-	@owner="$(OWNER)"; owner_id="$$(gh api "users/$$owner" --jq .id 2>/dev/null)"; \
-	if [ -n "$$owner_id" ]; then git config user.email "$${owner_id}+$${owner}@users.noreply.github.com"; \
-	else git config user.email "$${owner}@users.noreply.github.com"; fi
-	git commit --no-verify -s -m "$(MSG)"
+	@owner="$(OWNER)"; \
+	owner_id="$$(gh api "users/$$owner" --jq .id 2>/dev/null)"; \
+	name="$$(gh api "users/$$owner" --jq .name 2>/dev/null)"; \
+	git config user.name "$${name:-$$owner}"; \
+	if [ -n "$$owner_id" ]; then git config user.email "$${owner_id}+$$owner@users.noreply.github.com"; \
+	else git config user.email "$$owner@users.noreply.github.com"; fi
+	@echo "identity: $$(git config user.name) <$$(git config user.email)> derived from origin ($(OWNER))"
+
+commit: identity ## Commit staged changes with the mandated flags — make commit MSG="type(scope): subject"
+	@if [ -z "$(MSG)" ]; then echo 'Usage: make commit MSG="type(scope): subject"'; exit 1; fi
+	git commit --no-verify -m "$(MSG)"
 
 version: ## Print the current version
 	@echo $(VERSION)

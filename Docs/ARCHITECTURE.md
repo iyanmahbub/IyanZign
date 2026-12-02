@@ -110,7 +110,7 @@ Core engines are synchronized by the `core-integration` workflow:
 | Workflow                    | Trigger                              | Responsibility                                                            |
 | --------------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
 | `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
-| `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, sign-off), iOS and macOS builds with tests |
+| `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, trailer-free commits), iOS and macOS builds with tests |
 | `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
 | `ci-automerge.yml`          | `auto-merge` label, Pull Request success | Arm platform squash auto-merge when every check is green               |
 | `nightly-snapshot.yml`      | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
@@ -142,8 +142,10 @@ in one pass when the identity changes.
 semantic version, the changelog header, the Global Directory Hierarchy Rule,
 YAML structure and expression contexts of every workflow, workflow references
 (local `uses:` paths, `workflow_run` subscriptions, status badges), Python and
-shell syntax, Markdown links, the zero-footprint rule, sign-off identity
-against the origin owner, and the absence of active git hooks. `make preflight`
+shell syntax, Markdown links, the zero-footprint rule, trailer-free commit
+messages, dynamic identity (no literal owner in workflows, `AGENTS.md`,
+`.cursorrules`, `Makefile`, or `Scripts/`; a configured noreply address
+belongs to the origin owner), and the absence of active git hooks. `make preflight`
 runs it locally; the governance job of `pull-request.yml` runs it on every
 change and fails the build on any finding. `storage-audit.yml` complements it
 in strict Non-Destructive Audit Mode: it inventories what has aged past the

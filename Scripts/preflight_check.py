@@ -26,14 +26,21 @@ Checks
   shell_syntax     Every `run:` block passes `bash -n` (skipped without bash).
   document_links   Relative links in Markdown and HTML documents resolve.
   footprint        No provenance, fork-lineage, or tool-attribution
-                   vocabulary in repository text files, no token supplied
-                   through FOOTPRINT_DENYLIST, and no attribution trailers in
-                   commit messages. Specific external names are never stored
-                   in the repository; they are supplied at run time.
-  identity         Every commit in scope is signed off with a GitHub noreply
-                   address, workflow files never hardcode the repository owner
-                   or slug read from `git remote get-url origin`, and (when
-                   requested) the sign-off owner matches the active owner.
+                   vocabulary in repository text files and no token supplied
+                   through FOOTPRINT_DENYLIST. Specific external names are
+                   never stored in the repository; they are supplied at run
+                   time.
+  commits          Every commit in scope carries no trailer of any kind: the
+                   trailing paragraph of the message never contains
+                   `Token: value` lines (Signed-off-by, Co-authored-by,
+                   Acked-by, ...). Commit with `git commit --no-verify -m`,
+                   never with -s, --signoff, --trailer, or -t.
+  identity         The owner, username, and repository slug are derived, never
+                   written down: workflows, AGENTS.md, .cursorrules, Makefile,
+                   CONTRIBUTING.md, and Scripts/ contain no literal owner
+                   derived from `git remote get-url origin` (or
+                   GITHUB_REPOSITORY_OWNER), and a configured noreply address
+                   belongs to that owner.
   hooks            .git/hooks contains no active (non-sample) hooks.
 
 Usage:
@@ -47,8 +54,9 @@ Environment:
                               tool names) rejected by the footprint check.
                               Automation supplies the repository variable of
                               the same name; the repository never stores it.
-    PREFLIGHT_REQUIRE_OWNER   Set to 1 to fail when a sign-off owner differs
-                              from the repository owner.
+    GITHUB_REPOSITORY_OWNER   Owner used by the identity check when set
+                              (automation); otherwise read from the origin
+                              remote.
 
 Exit codes:
     0  every check passed (skips allowed)
@@ -99,8 +107,16 @@ FOOTPRINT_TOKENS = [
 
 NOREPLY = re.compile(r"^(?:(?P<id>\d+)\+)?(?P<owner>[A-Za-z0-9-]+)@users\.noreply\.github\.com$")
 EXPRESSION_RE = re.compile(r"\$\{\{(.*?)\}\}", re.S)
-FORBIDDEN_TRAILERS = re.compile(r"^[ \t]*(co-authored-by|generated-by|generated-with)\s*:", re.I | re.M)
-SIGNOFF = re.compile(r"^Signed-off-by:\s*(?P<name>.+?)\s*<(?P<email>[^>]+)>\s*$", re.M)
+TRAILER_LINE = re.compile(r"^[^\s:]+:[ \t]*\S.*$")
+KNOWN_TRAILERS = re.compile(
+    r"^(?:signed-off-by|co-authored-by|co-developed-by|acked-by|reviewed-by|tested-by|reported-by|"
+    r"suggested-by|helped-by|written-by|generated-by|generated-with|improved-by|mentored-by)\b\s*:",
+    re.I,
+)
+# Files that must never name the owner literally; documentation elsewhere may
+# carry literal URLs and is rewritten by Scripts/rebrand_repo.py instead.
+IDENTITY_FILES = ["AGENTS.md", ".cursorrules", "Makefile", "CONTRIBUTING.md"]
+IDENTITY_GLOBS = ["Scripts/*.py", ".github/workflows/*.yml", ".github/workflows/*.yaml"]
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HTML_LINK = re.compile(r"""(?:href|src)=["']([^"'#][^"']*)["']""")
 BADGE_WORKFLOW = re.compile(r"actions/workflow/status/[^/]+/[^/]+/(workflows/)?(?P<file>[A-Za-z0-9_.-]+\.ya?ml)")
@@ -719,13 +735,56 @@ def check_footprint(ctx: Context, check: Check) -> None:
                 rel = path.relative_to(ctx.root)
                 check.fail(f"{rel}:{number}: forbidden token {match.group(0)!r}")
                 hits += 1
-    for sha, _, _, message in commits_in_scope(ctx):
-        trailer = FORBIDDEN_TRAILERS.search(message)
-        if trailer:
-            check.fail(f"commit {sha[:7]}: forbidden trailer {trailer.group(1).title()}:")
-            hits += 1
     if not hits:
         check.note = f"{len(tracked_files(ctx))} files scanned"
+
+
+def trailers_in(message: str) -> List[str]:
+    """Return every trailer line of a commit message, in order of appearance.
+
+    A trailer block is the trailing paragraph of the message when every
+    standalone line in it has the `Token: value` shape (folded continuation
+    lines start with whitespace). Lines naming well-known trailers are
+    reported wherever they appear, so a sign-off glued to the subject is
+    still caught.
+    """
+    found = [line for line in message.splitlines() if KNOWN_TRAILERS.match(line)]
+    paragraphs = [part for part in re.split(r"\n[ \t]*\n", message.strip("\n")) if part.strip()]
+    if len(paragraphs) >= 2:
+        standalone = [line for line in paragraphs[-1].splitlines() if not line[0].isspace()]
+        if standalone and all(TRAILER_LINE.match(line) for line in standalone):
+            for line in standalone:
+                if line not in found:
+                    found.append(line)
+    ordered = [line for line in message.splitlines() if line in found]
+    return ordered
+
+
+def check_commit_messages(ctx: Context, check: Check) -> None:
+    if not ctx.is_git:
+        check.skip("not a Git repository")
+        return
+    commits = commits_in_scope(ctx)
+    if not commits:
+        check.skip("no commits in scope")
+        return
+    for sha, _, _, message in commits:
+        trailers = trailers_in(message)
+        if trailers:
+            summary = "; ".join(line.split(":", 1)[0].strip() for line in trailers)
+            check.fail(f"commit {sha[:7]}: trailer(s) present ({summary}); commit with `git commit --no-verify -m` and no -s, --signoff, --trailer, or -t")
+    check.note = f"{len(commits)} commit(s) verified"
+
+
+def identity_targets(ctx: Context) -> List[Path]:
+    paths: List[Path] = []
+    for relative in IDENTITY_FILES:
+        path = ctx.root / relative
+        if path.is_file():
+            paths.append(path)
+    for pattern in IDENTITY_GLOBS:
+        paths.extend(sorted(path for path in ctx.root.glob(pattern) if path.is_file()))
+    return paths
 
 
 def check_identity(ctx: Context, check: Check) -> None:
@@ -734,28 +793,29 @@ def check_identity(ctx: Context, check: Check) -> None:
         return
     if ctx.origin_owner:
         owner_pattern = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(ctx.origin_owner)}(?![A-Za-z0-9_-])", re.I)
-        for path in sorted((ctx.root / ".github" / "workflows").glob("*.yml")):
+        hits = 0
+        for path in identity_targets(ctx):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 if owner_pattern.search(line):
-                    check.fail(f"{path.relative_to(ctx.root)}:{number}: hardcoded owner {ctx.origin_owner!r}; use ${{{{ github.repository_owner }}}}")
-    require_owner = os.environ.get("PREFLIGHT_REQUIRE_OWNER", "") == "1"
-    commits = commits_in_scope(ctx)
-    if not commits:
-        check.skip("no commits in scope")
+                    check.fail(f"{path.relative_to(ctx.root)}:{number}: hardcoded owner {ctx.origin_owner!r}; derive it from the origin remote or ${{{{ github.repository_owner }}}}")
+                    hits += 1
+        if not hits:
+            check.note = f"no literal owner in {len(identity_targets(ctx))} file(s)"
+    else:
+        check.fail("owner could not be derived: set GITHUB_REPOSITORY_OWNER or configure an origin remote on GitHub")
         return
-    for sha, _, email, message in commits:
-        signoffs = SIGNOFF.findall(message)
-        if not signoffs:
-            check.fail(f"commit {sha[:7]}: missing Signed-off-by trailer (commit with git commit --no-verify -s)")
-            continue
-        for _, address in signoffs:
-            match = NOREPLY.match(address)
-            if not match:
-                check.fail(f"commit {sha[:7]}: sign-off {address!r} is not a GitHub noreply address")
-                continue
-            if require_owner and ctx.origin_owner and match.group("owner").lower() != ctx.origin_owner.lower():
-                check.fail(f"commit {sha[:7]}: sign-off owner {match.group('owner')!r} does not match repository owner {ctx.origin_owner!r}")
-    check.note = f"{len(commits)} commit(s) verified"
+
+    code, out, _ = run(["git", "config", "--get", "user.email"], ctx.root)
+    email = out.strip() if code == 0 else ""
+    if not email:
+        check.skip("no user.email configured (run: make identity)")
+        return
+    match = NOREPLY.match(email)
+    if match is None:
+        check.note = "configured user.email is not a noreply address; left untouched"
+        return
+    if match.group("owner").lower() != ctx.origin_owner.lower():
+        check.fail(f"configured user.email {email!r} belongs to {match.group('owner')!r}, not to repository owner {ctx.origin_owner!r} (run: make identity)")
 
 
 def check_hooks(ctx: Context, check: Check) -> None:
@@ -781,7 +841,8 @@ CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
     ("shell_syntax", "Shell run blocks pass bash -n", check_shell_syntax),
     ("document_links", "Relative document links resolve", check_document_links),
     ("footprint", "Zero external and automated-tool footprint", check_footprint),
-    ("identity", "Sign-off identity and dynamic repository owner", check_identity),
+    ("commits", "Commit messages carry no trailers", check_commit_messages),
+    ("identity", "Repository identity is derived, never hardcoded", check_identity),
     ("hooks", "No active git hooks", check_hooks),
 ]
 
@@ -802,6 +863,10 @@ def probe(ctx: Context) -> None:
             match = re.search(r"github\.com[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
             if match:
                 ctx.origin_owner, ctx.origin_repo = match.group(1), match.group(2)
+    env_owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "").strip()
+    if env_owner:
+        ctx.origin_owner = env_owner
+        ctx.origin_repo = os.environ.get("GITHUB_REPOSITORY", ctx.origin_repo).split("/")[-1] or ctx.origin_repo
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:

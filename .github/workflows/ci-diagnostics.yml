@@ -96,7 +96,7 @@ jobs:
           git config user.name "$AUTOMATION_NAME"
           git config user.email "$AUTOMATION_EMAIL"
           git add -A
-          git commit --no-verify -s -m "chore(style): apply automatic formatting from the continuous integration repair"
+          git commit --no-verify -m "chore(style): apply automatic formatting from the continuous integration repair"
           git push origin "HEAD:refs/heads/$BRANCH"
           echo "fixed=true" >> "$GITHUB_OUTPUT"
           echo "Repair commit pushed to $BRANCH; the pull request will re-run automatically."

@@ -13,8 +13,8 @@ this one wins.
 | Bundle identifier     | `com.iyanzign.app`                                                     |
 | URL scheme            | `iyanzign://`                                                          |
 | App Group             | `group.com.iyanzign.app`                                               |
-| Author and maintainer | Iyan Mahbub (`118460787+iyanmahbub@users.noreply.github.com`)         |
-| Repository            | `https://github.com/iyanmahbub/IyanZign`                               |
+| Owner and maintainer  | The owner of the `origin` remote, reached as `<owner>@users.noreply.github.com` |
+| Repository            | The `origin` remote (`git remote get-url origin`)                      |
 | Default branch        | `main`                                                                 |
 | License               | GNU GPL-3.0 (see `LICENSE`)                                            |
 | Language              | Swift 6 language mode, strict concurrency checking enabled             |
@@ -23,29 +23,31 @@ this one wins.
 
 1. Before every commit run `rm -f .git/hooks/*`. The hooks directory must stay
    empty so that no process can ever append a trailer to a commit message.
-2. Before every commit read `git remote get-url origin` and configure the
-   identity to match the active owner of that remote, so that the sign-off
-   always carries the owner the repository is actually hosted under:
+2. Before every commit run `make identity`, which derives `user.name` and the
+   noreply `user.email` from `git remote get-url origin` (or
+   `GITHUB_REPOSITORY_OWNER` in automation). A username or an address is never
+   written into a command, a document, or a configuration file. The shell
+   equivalent of the target is:
 
    ```sh
-   owner="$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')"
+   owner="${GITHUB_REPOSITORY_OWNER:-$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')}"
    owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null)"
-   git config user.name "Iyan Mahbub"
-   if [ -n "$owner_id" ]; then
-     git config user.email "${owner_id}+${owner}@users.noreply.github.com"
-   else
-     git config user.email "${owner}@users.noreply.github.com"
-   fi
+   name="$(gh api "users/$owner" --jq .name 2>/dev/null)"
+   git config user.name "${name:-$owner}"
+   git config user.email "${owner_id:+$owner_id+}$owner@users.noreply.github.com"
    ```
 
-   Never hardcode a different owner; the remote is the single source of truth.
-3. Before every push run `python3 Scripts/preflight_check.py` (or
+3. Commit exclusively with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
+   Never pass `-s`, `--signoff`, `--trailer`, or `-t`. A commit message is the
+   subject plus optional prose paragraphs and nothing else.
+4. No commit trailers, ever. `Signed-off-by`, `Co-authored-by`, `Acked-by`,
+   `Reviewed-by`, `Generated-by`, and every other `Token: value` footer are
+   prohibited; the trailing paragraph of a message must never have that
+   shape. `Scripts/preflight_check.py` rejects any commit in scope that
+   carries one.
+5. Before every push run `python3 Scripts/preflight_check.py` (or
    `make preflight`) and fix every finding until it exits `0`. A push with a
    failing preflight is prohibited.
-4. Commit exclusively with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
-   The sign-off produced by `-s` is the only trailer ever permitted.
-5. Never add co-author, generated-by, tool-attribution, or any other trailer.
-   If one appears, rewrite the commit before pushing.
 6. Conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
    `test`, `ci`, `build`, `chore`. A breaking change appends `!` to the type
    and a `BREAKING CHANGE:` footer explaining the migration.
@@ -54,20 +56,26 @@ this one wins.
 8. Commit messages, code comments, and documentation are written in strict,
    idiomatic English.
 
-## 2a. Repository Identity Rule
+## 2a. Dynamic Owner and Repository Identity Rule
 
-- The hosting identity (owner, repository slug, Pages site, noreply address)
-  is derived, never hardcoded. Every workflow under `.github/workflows/` uses
-  `${{ github.repository_owner }}`, `${{ github.repository_owner_id }}`,
-  `${{ github.repository }}`, and `${{ github.server_url }}`; every script and
-  `Makefile` variable reads `git remote get-url origin`.
-- Documentation may carry literal URLs. When the owner or the repository name
-  changes, run `python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo
-  NEW_REPO --owner-id OWNER_ID` (or `make rebrand NEW_OWNER=... NEW_REPO=...`)
-  to rewrite every URL, badge, slug, and noreply address in one pass, then
-  run the preflight.
-- `Scripts/preflight_check.py` fails when a workflow hardcodes an owner or
-  when a sign-off does not match the origin owner.
+- The owner name, username, and repository slug are derived, never hardcoded,
+  in `AGENTS.md`, `.cursorrules`, `Makefile`, `Scripts/`, and
+  `.github/workflows/`. Workflows use `${{ github.repository_owner }}`,
+  `${{ github.repository_owner_id }}`, `${{ github.repository }}`, and
+  `${{ github.server_url }}`; scripts and `Makefile` variables read
+  `git remote get-url origin` or `GITHUB_REPOSITORY_OWNER`; the author name
+  and noreply address follow the same derivation (`make identity`). A change
+  of username or repository name therefore applies everywhere automatically.
+- Documentation elsewhere (`README.md`, `Docs/`, `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`) may carry literal URLs. When the owner or the
+  repository name changes, run `python3 Scripts/rebrand_repo.py --owner
+  NEW_OWNER --repo NEW_REPO --owner-id OWNER_ID` (or `make rebrand
+  NEW_OWNER=... NEW_REPO=...`) to rewrite every URL, badge, slug, and
+  noreply address in one pass, then run the preflight.
+- `Scripts/preflight_check.py` fails when any of the protected files names
+  the owner literally, when a commit in scope carries a trailer, and when a
+  configured noreply address belongs to a different owner than the origin
+  remote.
 
 ## 3. Global Directory Hierarchy Rule
 

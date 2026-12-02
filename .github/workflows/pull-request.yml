@@ -88,7 +88,7 @@ jobs:
           print(f"Governance checks passed for version {version}.")
           PY
 
-      - name: Verify commit sign-off and trailer hygiene
+      - name: Reject commit trailers across the pull request
         if: github.event_name == 'pull_request'
         shell: bash
         env:
@@ -96,20 +96,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          count=0
-          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
-            count=$((count + 1))
-            message="$(git log -1 --format=%B "$sha")"
-            if ! grep -qi '^Signed-off-by:' <<< "$message"; then
-              echo "::error title=Missing sign-off::commit $sha lacks a Signed-off-by trailer (commit with git commit --no-verify -s)"
-              exit 1
-            fi
-            if grep -qiE '^[[:space:]]*(co-authored-by|generated-by|generated-with):' <<< "$message"; then
-              echo "::error title=Forbidden trailer::commit $sha carries a trailer other than the sign-off"
-              exit 1
-            fi
-          done
-          echo "Verified sign-off on $count commit(s)."
+          python3 Scripts/preflight_check.py --only commits --commit-range "$BASE_SHA..$HEAD_SHA"
 
       - name: Compile repository scripts
         run: python3 -m compileall -q Scripts
@@ -152,9 +139,6 @@ jobs:
         env:
           FOOTPRINT_DENYLIST: ${{ vars.FOOTPRINT_DENYLIST }}
           PREFLIGHT_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
-          # Sign-offs must carry the owner the repository is hosted under; fork
-          # pull requests keep their own owner and are exempt from that rule.
-          PREFLIGHT_REQUIRE_OWNER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
         run: |
           set -euo pipefail
           arguments=()

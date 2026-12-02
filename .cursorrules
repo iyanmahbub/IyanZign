@@ -10,8 +10,9 @@ IDENTITY
 - Bundle identifier: com.iyanzign.app
 - URL scheme: iyanzign://
 - App Group: group.com.iyanzign.app
-- Author and maintainer: Iyan Mahbub <118460787+iyanmahbub@users.noreply.github.com>
-- Repository: https://github.com/iyanmahbub/IyanZign (default branch: main)
+- Owner and maintainer: the owner of the origin remote, reached as
+  <owner>@users.noreply.github.com
+- Repository: the origin remote (`git remote get-url origin`), default branch main
 - License: GNU GPL-3.0
 - Language: Swift 6 language mode with strict concurrency checking enabled
 
@@ -19,38 +20,49 @@ COMMIT PROTOCOL (NON-NEGOTIABLE)
 --------------------------------
 1. Always run `rm -f .git/hooks/*` before committing. The hooks directory must
    remain empty so no process can append trailers to a commit message.
-2. Always read `git remote get-url origin` before committing and configure the
-   identity to match the active owner of that remote, so the sign-off always
-   carries the owner the repository is hosted under:
-   owner="$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')"
+2. Always run `make identity` before committing. It derives user.name and the
+   noreply user.email from `git remote get-url origin` (or
+   GITHUB_REPOSITORY_OWNER in automation). Never write a username or an email
+   address into a command, a document, or a configuration file. Shell
+   equivalent:
+   owner="${GITHUB_REPOSITORY_OWNER:-$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')}"
    owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null)"
-   git config user.name "Iyan Mahbub"
-   if [ -n "$owner_id" ]; then git config user.email "${owner_id}+${owner}@users.noreply.github.com";
-   else git config user.email "${owner}@users.noreply.github.com"; fi
-   Never hardcode a different owner; the remote is the single source of truth.
-3. Always run `python3 Scripts/preflight_check.py` (or `make preflight`) before
+   name="$(gh api "users/$owner" --jq .name 2>/dev/null)"
+   git config user.name "${name:-$owner}"
+   git config user.email "${owner_id:+$owner_id+}$owner@users.noreply.github.com"
+3. Always commit with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
+   Never pass -s, --signoff, --trailer, or -t. A commit message is the subject
+   plus optional prose paragraphs and nothing else.
+4. No commit trailers, ever. Signed-off-by, Co-authored-by, Acked-by,
+   Reviewed-by, Generated-by, and every other `Token: value` footer are
+   prohibited; the trailing paragraph of a message must never have that shape.
+   Scripts/preflight_check.py rejects any commit in scope that carries one.
+5. Always run `python3 Scripts/preflight_check.py` (or `make preflight`) before
    every push and fix every finding until it exits 0. Pushing with a failing
    preflight is prohibited.
-4. Always commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
-   The sign-off is the only trailer ever permitted.
-5. Never add co-author, generated-by, tool-attribution, or any other trailer.
 6. Conventional commit types: feat, fix, perf, refactor, docs, test, ci, build,
    chore. Breaking changes append `!` and a `BREAKING CHANGE:` footer.
 7. Keep history linear: rebase onto main, then squash-merge.
 8. Write commit messages, comments, and documentation in strict, idiomatic
    English.
 
-REPOSITORY IDENTITY RULE
-------------------------
-The hosting identity (owner, repository slug, Pages site, noreply address) is
-derived, never hardcoded. Every workflow under .github/workflows/ uses
+DYNAMIC OWNER AND REPOSITORY IDENTITY RULE
+------------------------------------------
+Never hardcode the owner name, username, or repository slug in AGENTS.md,
+.cursorrules, Makefile, Scripts/, or .github/workflows/. Workflows use
 ${{ github.repository_owner }}, ${{ github.repository_owner_id }},
-${{ github.repository }}, and ${{ github.server_url }}; every script and
-Makefile variable reads `git remote get-url origin`. Documentation may carry
-literal URLs. When the owner or repository name changes, run
+${{ github.repository }}, and ${{ github.server_url }}; scripts and Makefile
+variables read `git remote get-url origin` or GITHUB_REPOSITORY_OWNER; the
+author name and noreply address follow the same derivation (`make identity`).
+Changing the GitHub username or repository name therefore applies everywhere
+automatically. Documentation elsewhere (README.md, Docs/, SECURITY.md,
+CODE_OF_CONDUCT.md) may carry literal URLs; when the identity changes, run
 `python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO --owner-id
 OWNER_ID` (or `make rebrand NEW_OWNER=... NEW_REPO=... OWNER_ID=...`) to rewrite
 every URL, badge, slug, and noreply address in one pass, then run the preflight.
+Scripts/preflight_check.py fails when a protected file names the owner
+literally, when a commit in scope carries a trailer, and when a configured
+noreply address belongs to a different owner than the origin remote.
 
 GLOBAL DIRECTORY HIERARCHY RULE
 -------------------------------

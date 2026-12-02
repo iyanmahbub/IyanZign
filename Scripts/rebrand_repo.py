@@ -262,7 +262,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     print()
     print("Next steps: run `python3 Scripts/preflight_check.py` until it passes, then commit with")
-    print("`git commit --no-verify -s -m \"chore: rebrand repository identity\"`.")
+    print("`git commit --no-verify -m \"chore: rebrand repository identity\"` (no trailers).")
     return 0
 
 

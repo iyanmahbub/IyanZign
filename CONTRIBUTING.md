@@ -13,7 +13,7 @@ guide is the practical companion to it.
 | Xcode           | 16.0      | Compiler, simulators, signing, archiving  |
 | Swift toolchain | 6.0       | Swift 6 language mode, strict concurrency |
 | Python          | 3.11      | Repository scripts and release tooling    |
-| Git             | 2.40      | Version control, signed-off commits       |
+| Git             | 2.40      | Version control, trailer-free commits     |
 | SwiftLint       | 0.57      | Style and concurrency linting             |
 
 ## Getting Started
@@ -30,18 +30,19 @@ The commit protocol is mandatory and is verified in continuous integration.
 
 1. Run `rm -f .git/hooks/*` before every commit so that no local hook can
    append anything to a commit message.
-2. Read `git remote get-url origin` and configure `user.name` and
-   `user.email` to match the owner of that remote
-   (`<owner id>+<owner>@users.noreply.github.com`), so the sign-off always
-   carries the owner the repository is hosted under. Never hardcode a
-   different owner.
-3. Run `make preflight` (or `python3 Scripts/preflight_check.py`) before
-   every push and fix every finding until it exits `0`. The same suite runs
-   in the pull request workflow and fails the build on any finding.
-4. Commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
-   The sign-off certifies that you wrote the change or have the right to
-   submit it under the GNU GPL-3.0 license.
-5. Never add co-author, generated-by, or tool-attribution trailers.
+2. Run `make identity` before every commit. It derives `user.name` and the
+   noreply `user.email` from `git remote get-url origin` (or
+   `GITHUB_REPOSITORY_OWNER` in automation); a username or an address is never
+   written into a command, a document, or a configuration file.
+3. Commit with `git commit --no-verify -m "<type>(<scope>): <subject>"`.
+   Never pass `-s`, `--signoff`, `--trailer`, or `-t`.
+4. No commit trailers of any kind: no `Signed-off-by`, no `Co-authored-by`,
+   no `Acked-by`, no `Generated-by`, no other `Token: value` footer. The
+   trailing paragraph of a message must never have that shape.
+5. Run `make preflight` (or `python3 Scripts/preflight_check.py`) before every
+   push and fix every finding until it exits `0`. The same suite runs in the
+   pull request workflow, rejects any commit in the pull request that carries
+   a trailer, and fails the build on any finding.
 6. Use conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
    `test`, `ci`, `build`, `chore`.
 7. Write messages and comments in strict, idiomatic English.

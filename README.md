@@ -98,7 +98,7 @@ IyanZign/
 | Xcode           | 16.0    | Compiler, simulators, signing, and archive |
 | Swift toolchain | 6.0     | Swift 6 language mode                      |
 | Python          | 3.11    | Repository scripts                         |
-| Git             | 2.40    | Version control with signed-off commits    |
+| Git             | 2.40    | Version control, trailer-free commits      |
 | SwiftLint       | 0.57    | Style and concurrency linting              |
 
 ### Clone and verify
@@ -132,10 +132,11 @@ Every commit follows the protocol defined in [`AGENTS.md`](AGENTS.md):
 
 ```bash
 rm -f .git/hooks/*
-git commit --no-verify -s -m "feat(scope): describe the change"
+make identity                                   # user.name and user.email from the origin remote
+git commit --no-verify -m "feat(scope): describe the change"
 ```
 
-or equivalently `make commit MSG="feat(scope): describe the change"`. The sign-off is the only trailer ever permitted; co-author and tool-attribution trailers are rejected by continuous integration.
+or equivalently `make commit MSG="feat(scope): describe the change"`. Commit messages carry no trailers of any kind; continuous integration rejects any commit with a `Signed-off-by`, `Co-authored-by`, or other `Token: value` footer.
 
 ## Governance
 
