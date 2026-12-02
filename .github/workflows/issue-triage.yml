@@ -1,8 +1,11 @@
 name: Issue Triage
 # Classifies every pull request the moment it opens or changes: type from the
 # conventional commit prefix in the title, area from the files it touches,
-# breaking-change detection, and an exclusive size label. Labels that do not
-# exist in the repository are skipped rather than created.
+# breaking-change detection, an exclusive size label, and the `automerge`
+# label. Every pull request is armed for squash-merge as soon as it is
+# classified, so `ci-automerge.yml` merges it once the checks are green and the
+# description passes validation. Labels that do not exist in the repository are
+# skipped rather than created; `catalog-sync.yml` creates the standard set.
 
 on:
   pull_request:
@@ -14,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
   pull-requests: write
 
 concurrency:
@@ -46,7 +50,11 @@ jobs:
               chore: 'chore',
             };
 
-            const wanted = new Set();
+            // Every pull request is armed for squash-merge. The policy label is
+            // not a classification label, so the "existing labels" filter below
+            // must not drop it; the merge stays gated on green checks and a
+            // valid structured description.
+            const wanted = new Set(['automerge']);
             const title = pull.title || '';
             const typeMatch = title.match(/^\s*([a-z]+)(\([^)]*\))?!?\s*:/);
             if (typeMatch) {
@@ -80,7 +88,9 @@ jobs:
               (await github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 })).map((label) => label.name),
             );
             const current = new Set((pull.labels || []).map((label) => label.name));
-            const toAdd = [...wanted].filter((label) => existing.has(label) && !current.has(label));
+            const toAdd = [...wanted].filter(
+              (label) => (label === 'automerge' || existing.has(label)) && !current.has(label),
+            );
             const wrongSizes = [...current].filter((label) => label.startsWith('size/') && label !== size);
 
             if (wrongSizes.length) {

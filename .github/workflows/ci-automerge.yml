@@ -1,9 +1,20 @@
 name: CI Automerge
-# Squash and merge standard: a pull request carrying the `auto-merge` label is
-# merged with `gh pr merge --squash --delete-branch` as soon as every check is
-# green and its description follows the structured-message standard. The
-# squash commit message is the pull request title plus its bullets, so main
-# keeps a linear history of atomic, structured commits.
+# Squash and merge standard: a pull request carrying the `automerge` label is
+# merged as soon as every check is green and its description follows the
+# structured-message standard. The merge passes the pull request title as
+# `--subject` and its bullets as `--body`, which keeps the pull request number
+# out of the subject, so every commit on main reads as a direct, human-authored
+# change. The command runs without a repository default inside a chained
+# script: on hosted runners `gh pr merge` drops `--subject` whenever a shell
+# environment variable of the same name exists, and the exit code would be lost
+# behind a pipeline.
+#
+# Repository settings this workflow depends on (Settings > General):
+#   Allow merge commits                  off
+#   Allow squash merging                 on
+#   Allow rebase merging                 off  (a rebase would land the branch commits)
+#   Default commit message for squash    Pull request title
+#   Default commit message body          Pull request description
 
 on:
   pull_request_target:
@@ -20,14 +31,14 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: auto-merge-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  group: automerge-${{ github.event.pull_request.number || github.event.workflow_run.id }}
   cancel-in-progress: true
 
 jobs:
   squash-merge:
     name: Squash and merge
     if: >-
-      (github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'auto-merge') ||
+      (github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'automerge') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'pull_request' &&
@@ -77,17 +88,17 @@ jobs:
           state="$(jq -r .state <<< "$view")"
           draft="$(jq -r .isDraft <<< "$view")"
           mergeable="$(jq -r .mergeable <<< "$view")"
-          labelled="$(jq -r '[.labels[].name] | index("auto-merge") != null' <<< "$view")"
+          labelled="$(jq -r '[.labels[].name] | index("automerge") != null' <<< "$view")"
           if [[ "$state" != "OPEN" || "$draft" == "true" ]]; then
             echo "Pull request is not open and ready."
             exit 0
           fi
           if [[ "$labelled" != "true" ]]; then
-            echo "Pull request does not carry the auto-merge label."
+            echo "Pull request does not carry the automerge label."
             exit 0
           fi
           if [[ "$mergeable" == "CONFLICTING" ]]; then
-            echo "::notice title=Conflicts::Pull request #$PR_NUMBER has merge conflicts; auto-merge left disarmed."
+            echo "::notice title=Conflicts::Pull request #$PR_NUMBER has merge conflicts; automerge left disarmed."
             exit 0
           fi
           # The command exits non-zero when a check failed; keep its JSON either way.
@@ -117,11 +128,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
-          title="$(gh pr view "$PR_NUMBER" --json title --jq .title)"
-          body="$(gh pr view "$PR_NUMBER" --json body --jq .body)"
-          arguments=(--squash --delete-branch --subject "$title")
-          if [[ -n "$body" ]]; then arguments+=(--body "$body"); fi
-          gh pr merge "$PR_NUMBER" "${arguments[@]}" --repo "$GITHUB_REPOSITORY"
+          # A workflow_run event carries no pull request payload, so both values
+          # are read from the pull request itself whenever they are empty.
+          title="$PR_TITLE"
+          body="$PR_BODY"
+          if [[ -z "$title" ]]; then
+            title="$(gh pr view "$PR_NUMBER" --json title --jq .title)"
+          fi
+          if [[ -z "$body" ]]; then
+            body="$(gh pr view "$PR_NUMBER" --json body --jq .body)"
+          fi
+          # The subject carries the title alone: no pull request number, no
+          # tool suffix, exactly the message a maintainer would write by hand.
+          { gh pr merge "$PR_NUMBER" \
+              --repo "$GITHUB_REPOSITORY" \
+              --squash \
+              --delete-branch \
+              --subject "$title" \
+              --body "$body"; } 2>&1 | tee "$RUNNER_TEMP/merge.log"
+          status="${PIPESTATUS[0]}"
+          if [[ "$status" -ne 0 ]]; then
+            echo "::error title=Merge failed::gh pr merge exited $status for pull request #$PR_NUMBER."
+            exit "$status"
+          fi
           echo "::notice title=Squash-merged::Pull request #$PR_NUMBER merged into main with its title and bullets as the commit message; branch deleted."

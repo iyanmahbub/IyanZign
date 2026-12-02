@@ -62,10 +62,10 @@ this one wins.
 5. Pull request descriptions follow the same structure: a Conventional
    Commit title and two to five bullets. `pull-request.yml` validates the
    description; `ci-automerge.yml` re-validates it and, once every check is
-   green and the `auto-merge` label is present, runs
-   `gh pr merge --squash --delete-branch` with the title and bullets as the
-   squash commit message, so `main` keeps a linear history of atomic,
-   structured commits.
+   green and the `automerge` label is present, runs
+   `gh pr merge --squash --delete-branch --subject "<title>" --body
+   "<bullets>"`, so `main` keeps a linear history of atomic, structured
+   commits whose subjects carry no pull request number.
 6. Before every push run `python3 Scripts/preflight_check.py` (or
    `make preflight`) and fix every finding until it exits `0`. A push with a
    failing preflight is prohibited.
@@ -176,9 +176,13 @@ When integrating a core engine from an external source:
   build, and tests; its status badge is the repository health indicator in
   `README.md`.
 - Required checks: preflight, governance, lint, iOS build, macOS build, tests.
-- Applying the `auto-merge` label enables `ci-automerge.yml` to run
-  `gh pr merge --squash --delete-branch` once every check is green and the
-  description passes the structured-message validation.
+- `issue-triage.yml` applies the `automerge` label to every pull request when
+  it opens or changes, so `ci-automerge.yml` is armed by default; removing the
+  label holds a change back.
+- `ci-automerge.yml` runs `gh pr merge --squash --delete-branch` with
+  `--subject "$PR_TITLE"` and `--body "$PR_BODY"` once every check is green and
+  the description passes the structured-message validation, so a merged commit
+  carries no pull request number and reads as a direct, human-authored commit.
 - The thirteen workflows are named after their purpose: `_build-and-package`,
   `pull-request`, `ci-diagnostics`, `ci-automerge`, `nightly-snapshot`,
   `release-tag`, `release-attestation`, `pages-deploy`, `core-integration`,

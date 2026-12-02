@@ -39,7 +39,7 @@ jobs:
           stale-issue-label: stale
           stale-pr-label: stale
           exempt-issue-labels: pinned,security,keep-open
-          exempt-pr-labels: pinned,security,keep-open,auto-merge
+          exempt-pr-labels: pinned,security,keep-open,automerge
           exempt-all-milestones: true
           stale-issue-message: >-
             This issue has had no activity for 45 days and is now marked as stale.

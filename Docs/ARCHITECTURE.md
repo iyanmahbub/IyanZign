@@ -229,7 +229,7 @@ checked-in copies remain repository-agnostic and resolve the slug from `origin`.
 | `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
 | `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, structured commit messages and description), automatic repository identity synchronization after a rename, iOS and macOS builds with tests |
 | `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
-| `ci-automerge.yml`          | `auto-merge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
+| `ci-automerge.yml`          | `automerge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
 | `nightly-snapshot.yml`      | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
 | `release-tag.yml`           | Tag `v<VERSION>`                     | Verify tag and changelog, Release builds, export, validate, notes, checksums, publish |
 | `release-attestation.yml`   | Release published                    | Download assets as a user would, verify checksums, validate packages and metadata |
@@ -237,7 +237,7 @@ checked-in copies remain repository-agnostic and resolve the slug from `origin`.
 | `core-integration.yml`     | Weekly schedule or manual            | Mirror, sanitize, and verify core engine modules in a pull request       |
 | `catalog-sync.yml`          | Weekly schedule                      | Labels, invariants, documentation links, health report                   |
 | `storage-audit.yml`         | Monthly schedule or manual           | Non-destructive audit of releases, tags, branches, runs, artifacts, and caches |
-| `issue-triage.yml`          | Pull request activity                | Type, area, breaking-change, and size labels                             |
+| `issue-triage.yml`          | Pull request activity                | Type, area, breaking-change, size, and `automerge` labels                 |
 | `issue-lifecycle.yml`       | Daily schedule                       | Mark and close stale issues and pull requests                           |
 
 The status badge in `README.md` tracks `pull-request.yml`, the workflow every
