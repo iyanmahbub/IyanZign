@@ -111,7 +111,7 @@ this one wins.
 ## 3. Global Directory Hierarchy Rule
 
 Never create single-child nested directories anywhere in the repository
-(`.github/`, `Docs/`, `IyanZign/`, `Core/`, `Scripts/`). Every parent
+(`.github/`, `Docs/`, `IyanZign/`, `IyanZignCore/`, `IyanZignShared/`, `Scripts/`). Every parent
 directory must contain direct top-level files alongside its subdirectories so
 that hosting interfaces never collapse folder paths such as `.github/workflows`
 or `Docs/assets` into a single clickable breadcrumb.

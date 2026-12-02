@@ -32,7 +32,7 @@ The roadmap is executed in order. Each step lands as a reviewable pull request w
 
 - [x] **1. Establish project governance, brand identity, and CI/CD automation pipelines** — standards, licensing, security policy, repository scripts, reusable build workflow, and the full set of automation pipelines.
 - [x] **2. Scaffold the Swift 6 application targets** — iOS, iPadOS, and macOS targets sharing one core, compiled in the Swift 6 language mode with strict concurrency checking.
-- [ ] **3. Integrate the core engine modules** — native module layouts mirrored intact, identifiers and branding sanitized into IyanZign, runtime paths verified.
+- [x] **3. Integrate the core engine modules** — native module layouts mirrored intact, identifiers and branding sanitized into IyanZign, runtime paths verified.
 - [ ] **4. Ship the signed release pipeline end to end** — archive, export, notarization, validation, checksums, generated notes, and independent verification.
 - [ ] **5. Publish the documentation site and update feed** — installation guides, architecture references, and the in-app update feed.
 - [ ] **6. Harden and release 1.0** — security review, accessibility audit, performance budgets, and the first stable release.
@@ -41,6 +41,7 @@ The roadmap is executed in order. Each step lands as a reviewable pull request w
 
 ```
 IyanZign/
+├── project.yml               # XcodeGen spec: targets, entitlements, URL scheme, document types
 ├── AGENTS.md                 # Authoritative engineering standards
 ├── CHANGELOG.md              # Notable changes, newest first
 ├── CODE_OF_CONDUCT.md        # Community standards
@@ -63,6 +64,34 @@ IyanZign/
 │   ├── releases.json         # Release feed, maintained by Scripts/sync_feeds.py
 │   └── assets/
 │       └── logo.svg          # Brand mark
+├── IyanZign/                 # Application target
+│   ├── App/                  # Scene entry point, deep-link routing, root shell
+│   ├── Features/             # Library, device, backup, and settings screens
+│   ├── Models/               # Observable state shared by every screen
+│   ├── Services/             # Engine adapters and container resolution
+│   └── Resources/            # Asset catalog shipped with the application
+├── IyanZignCore/             # Engine framework
+│   ├── CoreModule.swift      # Framework identity
+│   ├── CoreBridge.h          # Inline C surface
+│   ├── Support/              # Errors, diagnostics, binary codec, DER, digests, HTTP, sockets, Keychain
+│   ├── Network/              # Pairing, lockdown, file service, installation, anisette, portal, quotas
+│   ├── Signer/               # Mach-O, CodeDirectory, identities, CMS, profiles, OCSP, archives
+│   ├── Runtime/              # Virtual installations, bundle rewriting, isolated defaults and Keychain
+│   ├── Tunnel/               # Loopback packet tunnel, relay, provider
+│   ├── JIT/                  # Developer image mounting, debug server, healer
+│   └── Backup/               # Sealed .izbackup export and import
+├── IyanZignShared/           # App Group contract shared by the app and every extension
+│   ├── AppGroupStore.swift   # Group identifier, snapshot, and share-sheet inbox
+│   └── SharedModels.swift    # Codable, Sendable records that cross a process boundary
+├── Extensions/
+│   ├── IyanZignWidget/       # WidgetKit extension
+│   ├── IyanZignIntents/      # App Intents for Shortcuts
+│   ├── IyanZignTunnel/       # Packet tunnel provider
+│   └── IyanZignShare/        # Share sheet extension
+├── Resources/
+│   └── Entitlements/         # One property list per signed target
+├── IyanZignTests/            # XCTest suites for the core framework
+├── IyanZignUITests/          # XCUITest launch and tab smoke suite
 ├── Scripts/                  # Repository tooling (Python 3.11+, standard library only)
 │   ├── preflight_check.py    # Every repository policy check, run before every push
 │   ├── rebrand_repo.py       # Rewrites the hosting identity across docs and tooling
@@ -103,6 +132,7 @@ IyanZign/
 | Python          | 3.11    | Repository scripts                         |
 | Git             | 2.40    | Version control, structured commits       |
 | SwiftLint       | 0.57    | Style and concurrency linting              |
+| XcodeGen        | 2.38    | Generates `IyanZign.xcodeproj` from `project.yml` |
 
 ### Clone and verify
 
@@ -110,6 +140,7 @@ IyanZign/
 git clone https://github.com/iyanmahbub/IyanZign.git
 cd IyanZign
 make setup      # prints toolchain versions and clears the git hooks directory
+make project    # generates IyanZign.xcodeproj from project.yml
 make help       # lists every target
 ```
 
