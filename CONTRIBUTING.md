@@ -105,13 +105,15 @@ attribution anywhere in the repository.
 3. Update `Docs/ARCHITECTURE.md` or `Docs/INSTALLATION.md` when behavior or
    layout changes.
 4. Open the pull request against `main` with a Conventional Commit title and
-   a description of two to five concise bullets; `ci-automerge.yml` uses both
-   as the squash commit message when it runs `gh pr merge --squash
-   --delete-branch` after every check is green.
+   a description of two to five concise bullets; `ci-automerge.yml` passes both
+   to `gh pr merge --squash --delete-branch --subject "<title>" --body
+   "<bullets>"` after every check is green, so the merged subject carries no
+   pull request number.
 5. Confirm that the preflight, governance, lint, iOS build, macOS build, and
    test checks are green.
-6. Apply the `auto-merge` label if you want the change squash-merged
-   automatically once every required check passes.
+6. The `automerge` label is applied automatically to every pull request, so
+   the change is squash-merged once every required check passes. Remove the
+   label to hold a change back.
 
 ## Releases
 

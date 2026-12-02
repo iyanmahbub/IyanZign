@@ -50,7 +50,7 @@ jobs:
           stale|d4d4d8|No recent activity; scheduled to close.
           needs-triage|71717a|Awaiting maintainer review.
           needs-info|71717a|Waiting on the reporter.
-          auto-merge|0ea5e9|Squash-merge automatically once every check is green.
+          automerge|0ea5e9|Squash-merge automatically once every check is green.
           breaking-change|0ea5e9|Introduces a breaking change.
           release|18181b|Release pipeline.
           maintenance|52525b|Repository upkeep.

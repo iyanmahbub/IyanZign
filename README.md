@@ -31,7 +31,7 @@ Every line is written in strict, idiomatic English; every commit is signed off b
 The roadmap is executed in order. Each step lands as a reviewable pull request with its own documentation and tests.
 
 - [x] **1. Establish project governance, brand identity, and CI/CD automation pipelines** — standards, licensing, security policy, repository scripts, reusable build workflow, and the full set of automation pipelines.
-- [ ] **2. Scaffold the Swift 6 application targets** — iOS, iPadOS, and macOS targets sharing one core, compiled in the Swift 6 language mode with strict concurrency checking.
+- [x] **2. Scaffold the Swift 6 application targets** — iOS, iPadOS, and macOS targets sharing one core, compiled in the Swift 6 language mode with strict concurrency checking.
 - [ ] **3. Integrate the core engine modules** — native module layouts mirrored intact, identifiers and branding sanitized into IyanZign, runtime paths verified.
 - [ ] **4. Ship the signed release pipeline end to end** — archive, export, notarization, validation, checksums, generated notes, and independent verification.
 - [ ] **5. Publish the documentation site and update feed** — installation guides, architecture references, and the in-app update feed.
@@ -55,7 +55,10 @@ IyanZign/
 ├── Docs/                     # Published documentation site
 │   ├── ARCHITECTURE.md       # System design, concurrency model, pipelines
 │   ├── INSTALLATION.md       # Platform requirements and install guidance
-│   ├── index.html            # Site landing page
+│   ├── index.html            # Portal document and design tokens
+│   ├── bootstrap.js          # Portal runtime: releases, signer, enrollment, feeds
+│   ├── install.sh            # macOS and Linux one-line installer
+│   ├── install.ps1           # Windows one-line installer
 │   ├── appcast.xml           # Update feed, maintained by Scripts/sync_feeds.py
 │   ├── releases.json         # Release feed, maintained by Scripts/sync_feeds.py
 │   └── assets/

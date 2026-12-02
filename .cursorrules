@@ -142,9 +142,12 @@ pull-request.yml workflow (Pull Request) runs the
 preflight suite, governance, repository identity synchronization, lint, iOS
 build, macOS build, and tests; its status badge is the repository health
 indicator in README.md. Required checks:
-preflight, governance, lint, iOS build, macOS build, tests. The auto-merge label
-lets ci-automerge.yml run `gh pr merge --squash --delete-branch` once every
-check is green and the description passes validation. The thirteen workflows are named after their purpose:
+preflight, governance, lint, iOS build, macOS build, tests. issue-triage.yml
+applies the automerge label to every pull request, which lets ci-automerge.yml
+run `gh pr merge --squash --delete-branch --subject "<title>" --body "<bullets>"`
+once every check is green and the description passes validation, so merged
+subjects carry no pull request number. The thirteen workflows are named after
+their purpose:
 _build-and-package, pull-request, ci-diagnostics, ci-automerge,
 nightly-snapshot, release-tag, release-attestation, pages-deploy,
 core-integration, catalog-sync, storage-audit, issue-triage, issue-lifecycle.

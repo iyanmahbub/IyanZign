@@ -19,6 +19,9 @@ agent-facing standards in `AGENTS.md`.
    exports, and an independent workflow re-validates what was published.
 5. **Zero footprint.** Strict, idiomatic English; no external project names,
    no upstream fork mentions, no automated-tool attribution.
+6. **Credentials stay on the device.** Signing identities, passwords, and
+   provisioning profiles are processed in the browser and on the installation
+   host. No server component exists to receive them.
 
 ## Product Identifiers
 
@@ -50,6 +53,20 @@ Dependencies point downward only. The application layer depends on `Core/`;
 `Core/` never imports application types. Platform services are reached through
 small protocols so that every layer can be tested in isolation.
 
+Distribution is a fourth plane that touches the package but never the code:
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Distribution plane                                                      │
+│  Static portal (Docs/index.html, Docs/bootstrap.js)                        │
+│  Installer bootstrappers (Docs/install.sh, Docs/install.ps1)               │
+│  Release feeds (Docs/releases.json, Docs/appcast.xml)                      │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+The plane consumes one artifact, `IyanZign.ipa`, and one digest. It has no
+access to application internals, no server component, and no stored secret.
+
 ## Directory Layout
 
 | Path          | Contents                                                                    |
@@ -57,7 +74,7 @@ small protocols so that every layer can be tested in isolation.
 | `IyanZign/`   | Application targets and feature modules (roadmap step 2)                    |
 | `Core/`       | Mirrored core engine modules plus `.sync-manifest.json` (roadmap step 3)   |
 | `Scripts/`    | Python release tooling: notes, feeds, package validation                    |
-| `Docs/`       | Published documentation site and generated release feeds                    |
+| `Docs/`       | Published portal, installer bootstrappers, guides, and generated feeds      |
 | `.github/`    | Issue templates, pull request template, Dependabot, and workflows           |
 
 Every parent directory holds direct files next to its subdirectories. A
@@ -105,6 +122,106 @@ Core engines are synchronized by the `core-integration` workflow:
 - The bundle identifier `com.iyanzign.app` is set by the build pipeline and
   validated in every exported package by `Scripts/validate_ipa.py`.
 
+## Distribution Surface
+
+The published site is a static document set with no server component. Every
+capability runs in the browser or on the installation host, which keeps
+credentials out of every third-party system.
+
+```
+Docs/
+├── index.html      Document shell, design tokens, sections
+├── bootstrap.js    Portal runtime: identity, releases, signer, enrollment, feeds
+├── install.sh      macOS and Linux bootstrapper
+├── install.ps1     Windows bootstrapper
+├── appcast.xml     Update feed
+├── releases.json   Release feed
+└── assets/         Brand mark and static media
+```
+
+### Portal Runtime
+
+`bootstrap.js` is a single dependency-free module with clearly separated
+stages:
+
+| Stage                | Responsibility                                                                 |
+| -------------------- | ------------------------------------------------------------------------------ |
+| Repository identity  | Resolve `owner/repository` from `window.location`, then `<meta name="repository">` |
+| Release resolution   | Read the latest release from the GitHub REST API, prefer the asset digest, fall back to `SHA256SUMS` |
+| Presentation         | Tabs, copy actions, status regions, and the adaptive light and dark palette      |
+| Local signer         | DER reader, PKCS #12 parser, X.509 reader, archive inspector, manifest writer    |
+| Device enrollment    | Property-list payload generation and browser-readable device facts              |
+| Feed tooling         | `apps.json` builder, validator, and decoder                                     |
+
+Identity resolution never trusts a hardcoded slug when the hosting environment
+answers first:
+
+```js
+hostname === "github.com" && segments.length >= 2   → segments[0]/segments[1]
+hostname.endsWith(".github.io")                     → owner from host, repository from path
+otherwise                                           → <meta name="repository">
+```
+
+Because the slug is derived at runtime, a repository rename or transfer needs no
+change to the published document. The portal rewrites repository links, the
+installer commands, and every release URL from the resolved slug.
+
+### Cryptographic Boundary
+
+The signer implements the verification and packaging path in the page:
+
+| Layer                     | Implementation                                                        |
+| ------------------------- | --------------------------------------------------------------------- |
+| DER reader                | Bounded reader that rejects indefinite lengths and trailing bytes      |
+| PKCS #12 KDF              | SHA-1 key derivation with password, salt, and iteration handling       |
+| PBES2                     | PBKDF2 with HMAC-SHA-1/224/256/384/512, AES-128/192/256-CBC            |
+| Legacy PKCS #12 PBE       | RC4, RC2-CBC (40 and 128 bit effective keys), and triple-DES-CBC       |
+| Integrity                 | HMAC-SHA-1 and HMAC-SHA-256 over the authenticated safe                |
+| X.509                     | Subject, issuer, validity, key algorithm, and extension summary        |
+| Provisioning profile      | Embedded property list, team, devices, entitlements, expiration        |
+| Package archive           | ZIP central directory walk and `Info.plist` extraction                 |
+
+All primitives that the platform provides come from Web Crypto. The block
+ciphers that Web Crypto does not expose are implemented in the module and are
+exercised against reference vectors. The password-derived key is never written
+to storage, never logged, and never transmitted.
+
+Trust boundaries are explicit:
+
+- The page has no upload endpoint and makes no request that carries file
+  content.
+- Decryption failures are reported as password or damage, never as a partial
+  result.
+- Manifest generation is separated from verification so that the manifest can
+  be inspected before it is published.
+- The device inspector profile reports only to the endpoint the operator
+  supplies.
+
+### Installer Contract
+
+Both bootstrappers implement one contract:
+
+1. Resolve the repository, from the rendered slug, `origin`, or a parameter.
+2. Resolve the release: the latest tag, or the tag given by the operator.
+3. Download `IyanZign.ipa` and compute its SHA-256 digest.
+4. Compare the digest with the release asset digest, or with `SHA256SUMS`.
+5. Request or validate the device pairing record.
+6. Install the verified package, or print the exact command that does.
+7. Keep the verified package when installation cannot proceed.
+
+Each step is idempotent and each failure is terminal for that step: a checksum
+mismatch deletes the download instead of retrying with a different asset. The
+same contract is covered by the validation rules in `Scripts/validate_ipa.py`
+for the package itself.
+
+### Publishing and Identity Substitution
+
+`pages-deploy.yml` publishes `Docs` unchanged except for one build-time step:
+`__REPOSITORY__` is replaced with `${{ github.repository }}` and `__VERSION__`
+with the contents of `VERSION` in the two installer scripts. The published
+bootstrappers therefore always target the repository that served them, while the
+checked-in copies remain repository-agnostic and resolve the slug from `origin`.
+
 ## Build and Release Pipelines
 
 | Workflow                    | Trigger                              | Responsibility                                                            |
@@ -112,7 +229,7 @@ Core engines are synchronized by the `core-integration` workflow:
 | `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
 | `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, structured commit messages and description), automatic repository identity synchronization after a rename, iOS and macOS builds with tests |
 | `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
-| `ci-automerge.yml`          | `auto-merge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
+| `ci-automerge.yml`          | `automerge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
 | `nightly-snapshot.yml`      | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
 | `release-tag.yml`           | Tag `v<VERSION>`                     | Verify tag and changelog, Release builds, export, validate, notes, checksums, publish |
 | `release-attestation.yml`   | Release published                    | Download assets as a user would, verify checksums, validate packages and metadata |
@@ -120,7 +237,7 @@ Core engines are synchronized by the `core-integration` workflow:
 | `core-integration.yml`     | Weekly schedule or manual            | Mirror, sanitize, and verify core engine modules in a pull request       |
 | `catalog-sync.yml`          | Weekly schedule                      | Labels, invariants, documentation links, health report                   |
 | `storage-audit.yml`         | Monthly schedule or manual           | Non-destructive audit of releases, tags, branches, runs, artifacts, and caches |
-| `issue-triage.yml`          | Pull request activity                | Type, area, breaking-change, and size labels                             |
+| `issue-triage.yml`          | Pull request activity                | Type, area, breaking-change, size, and `automerge` labels                 |
 | `issue-lifecycle.yml`       | Daily schedule                       | Mark and close stale issues and pull requests                           |
 
 The status badge in `README.md` tracks `pull-request.yml`, the workflow every
@@ -216,4 +333,11 @@ git tag v<VERSION>  ──►  release-tag.yml
 - Signing material exists only as encrypted repository secrets, is imported
   into a temporary keychain, and is deleted when the job ends.
 - Secrets are never logged or written into artifacts.
+- The published portal has no upload endpoint. Identities, passwords, and
+  profiles are read into page memory, verified locally, and discarded when the
+  document closes.
+- Installer bootstrappers download over HTTPS only, verify the SHA-256 digest
+  before any installation step, and delete a mismatched download.
+- Pairing records are created by the operating system under its own protection;
+  the installers never copy, store, or transmit them.
 - Vulnerability handling follows `SECURITY.md`.
