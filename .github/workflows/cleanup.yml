@@ -111,7 +111,7 @@ jobs:
               [[ -z "$id" || "$id" == "null" ]] && continue
               created_epoch="$(date -u -d "$created" +%s 2>/dev/null || echo 0)"
               if [[ "$status" == "completed" && "$created_epoch" -lt "$threshold_epoch" ]]; then
-                act "delete run $id ($created)" gh run delete "$id"
+                act "delete run $id ($created)" gh api -X DELETE "repos/$repo/actions/runs/$id"
                 count=$((count + 1))
               fi
             done < <(gh run list --limit 500 --json databaseId,status,createdAt --jq '.[] | [.databaseId, .status, .createdAt] | @tsv')
