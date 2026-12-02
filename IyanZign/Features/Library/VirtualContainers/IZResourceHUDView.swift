@@ -16,7 +16,7 @@ struct IZResourceHUDView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label("CPU \(ProcessInfo.processInfo.activeProcessorCount)"", systemImage: "cpu")
+            Label("CPU \(ProcessInfo.processInfo.activeProcessorCount)", systemImage: "cpu")
             Label(memoryLabel, systemImage: "memorychip")
             Label(thermalLabel, systemImage: "thermometer.medium")
             Label(uptimeLabel, systemImage: "clock")

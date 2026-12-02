@@ -20,7 +20,7 @@ struct AppDetailSheetView: View {
 
     @State private var selectedVariantID: String?
     @State private var selectedVersionID: String?
-    @State private var zoomedScreenshot: URL?
+    @State private var zoomedScreenshot: IZZoomedScreenshot?
     @State private var isInstalling = false
 
     private var variants: [IZSourceApp] {
@@ -132,8 +132,8 @@ struct AppDetailSheetView: View {
                     }
                 }
             }
-            .sheet(item: $zoomedScreenshot) { url in
-                ScreenshotZoomView(url: url)
+            .sheet(item: $zoomedScreenshot) { screenshot in
+                ScreenshotZoomView(url: screenshot.url)
             }
             .onAppear {
                 selectedVariantID = entry.app.source.id
@@ -185,7 +185,7 @@ struct AppDetailSheetView: View {
                 HStack(spacing: 12) {
                     ForEach(entry.screenshots, id: \.absoluteString) { url in
                         Button {
-                            zoomedScreenshot = url
+                            zoomedScreenshot = IZZoomedScreenshot(url)
                         } label: {
                             AsyncImage(url: url) { phase in
                                 if case .success(let image) = phase {
@@ -357,6 +357,13 @@ private struct ScreenshotZoomView: View {
     }
 }
 
-extension URL: Identifiable {
-    public var id: String { absoluteString }
+/// One screenshot that can be presented by identity.
+private struct IZZoomedScreenshot: Identifiable {
+    let id: String
+    let url: URL
+
+    init(_ url: URL) {
+        self.id = url.absoluteString
+        self.url = url
+    }
 }

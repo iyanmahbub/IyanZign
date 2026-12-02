@@ -181,11 +181,12 @@ final class IZLocalHTTPServer {
                 send(status: "500 Internal Server Error", body: Data("Write failed".utf8), on: connection)
             }
         case "PROPFIND":
-            let xml = """n            <?xml version="1.0" encoding="UTF-8"?>
-            <multistatus xmlns="DAV:">
-              <response><href>\(path)</href><propstat><status>HTTP/1.1 200 OK</status></propstat></response>
-            </multistatus>
-            """
+            let xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <multistatus xmlns="DAV:">
+                  <response><href>\(path)</href><propstat><status>HTTP/1.1 200 OK</status></propstat></response>
+                </multistatus>
+                """
             send(
                 status: "207 Multi-Status",
                 contentType: "application/xml; charset=utf-8",
