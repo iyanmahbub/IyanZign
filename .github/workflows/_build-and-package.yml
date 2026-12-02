@@ -129,6 +129,23 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Generate the Xcode project
+        if: hashFiles('project.yml') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if compgen -G "*.xcworkspace" > /dev/null || compgen -G "*.xcodeproj" > /dev/null; then
+            echo "A project or workspace is checked in; generation is not required."
+            exit 0
+          fi
+          if ! command -v xcodegen > /dev/null 2>&1; then
+            echo "Installing XcodeGen..."
+            brew install xcodegen
+          fi
+          xcodegen version
+          xcodegen generate --spec project.yml
+          ls -d -- *.xcodeproj
+
       - name: Resolve version, build number, and project root
         id: meta
         shell: bash
@@ -211,7 +228,7 @@ jobs:
         if: inputs.lint
         run: |
           set -euo pipefail
-          if ! find IyanZign Core Tests -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+          if ! find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
             echo "No Swift sources present yet; lint skipped."
             exit 0
           fi
@@ -220,7 +237,15 @@ jobs:
             brew install swiftlint
           fi
           swiftlint version
-          swiftlint lint --strict --quiet
+          log="$RUNNER_TEMP/swiftlint.log"
+          status=0
+          swiftlint lint --strict 2>&1 | tee "$log" || status=$?
+          # Every violation becomes a check annotation so the failure is readable
+          # without downloading the job log.
+          { grep -E "(: warning: |: error: )" "$log" | head -n 40 | while IFS= read -r line; do
+            printf '::error::%s\n' "$(printf '%s' "$line" | cut -c1-900)"
+          done; } || true
+          exit "$status"
 
       - name: Import signing certificate
         if: inputs.archive && env.SIGNING_CERTIFICATE_BASE64 != ''
@@ -256,6 +281,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Compiler diagnostics are re-emitted as check annotations, which keeps
+          # the failure readable without downloading the job log.
+          annotate() {
+            local log="$1"
+            { grep -E "(error|warning): " "$log" | head -n 40 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done; } || true
+            tail -n 60 "$log" || true
+          }
+          invoke() {
+            local log="$RUNNER_TEMP/xcodebuild.log"
+            local status=0
+            set +e
+            xcodebuild "$@" > "$log" 2>&1
+            status=$?
+            set -e
+            if (( status != 0 )); then
+              annotate "$log"
+            fi
+            return "$status"
+          }
           # shellcheck disable=SC2206
           root_flag=($ROOT_FLAG)
           flags=(-scheme "$SCHEME" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA"
@@ -267,9 +313,9 @@ jobs:
             destination="generic/platform=iOS"
           fi
           if [[ "$ARCHIVE" == "true" ]]; then
-            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" -archivePath "$ARCHIVE_PATH" archive
+            invoke "${root_flag[@]}" "${flags[@]}" -destination "$destination" -archivePath "$ARCHIVE_PATH" archive
           else
-            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
+            invoke "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
           fi
           if [[ "$RUN_TESTS" == "true" ]]; then
             mkdir -p "$REPORTS_DIR"
@@ -288,7 +334,7 @@ jobs:
               fi
               test_destination="platform=iOS Simulator,name=$simulator"
             fi
-            xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
+            invoke "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
               -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test
           fi
 

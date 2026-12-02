@@ -21,9 +21,9 @@ Source identity (what the content still references), in order of precedence:
        and each distinct stale pair is rewritten
 
 Scope (text files only, binary files are skipped):
-    README.md, AGENTS.md, .cursorrules, CONTRIBUTING.md, SECURITY.md,
-    CODE_OF_CONDUCT.md, CHANGELOG.md, Makefile, .github/**/*.md,
-    .github/ISSUE_TEMPLATE/*.yml, Scripts/*.py, Docs/**
+    README.md, LICENSE, project.yml, AGENTS.md, .cursorrules,
+    CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, Makefile,
+    .github/**/*.md, .github/ISSUE_TEMPLATE/*.yml, Scripts/*.py, Docs/**
 
 Replacements, applied in order for each stale identity:
     1. https://github.com/<old_owner>/<old_repo>[.git]      -> new URL
@@ -36,12 +36,26 @@ Replacements, applied in order for each stale identity:
     7. <digits>+<old_owner>@users.noreply.github.com         -> <owner_id>+<new_owner>@...
        (only with --owner-id; otherwise reported as a follow-up)
 
-The product name and bundle identifiers are never touched; only the hosting
-identity (owner, repository slug, and the noreply address) changes.
+Two further identities follow the rename, both derived rather than written down:
+
+    * Display name. The application label declared by ``CFBundleDisplayName`` in
+      ``project.yml`` is rewritten for the application target and for every
+      target whose label starts with it (``<label> Widget``, ``<label> Intents``).
+      The new label comes from --display-name, else the repository slug.
+    * Author identity. ``https://api.github.com/users/<owner>`` supplies the
+      owner's display name and numeric identifier, so the copyright holder in
+      ``LICENSE``, the maintainer line in ``README.md``, the enforcement contact
+      in ``CODE_OF_CONDUCT.md``, and the footer in ``Docs/index.html`` track the
+      new owner. Without API access, pass --author-name and --owner-id.
+
+The bundle identifier and the product slug are never touched; only the hosting
+identity, the display label, and the author identity change.
 
 Usage:
     python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO
     python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO --owner-id 12345 --set-remote
+    python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO --display-name "New Name"
+    python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO --no-github-api --author-name "New Owner"
     python3 Scripts/rebrand_repo.py --check            # exit 1 when drift exists
     python3 Scripts/rebrand_repo.py --dry-run --diff   # show what would change
 
@@ -55,10 +69,13 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,6 +83,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 DEFAULT_SCOPE = [
     "README.md",
+    "LICENSE",
+    "project.yml",
     "AGENTS.md",
     ".cursorrules",
     "CONTRIBUTING.md",
@@ -74,10 +93,100 @@ DEFAULT_SCOPE = [
     "CHANGELOG.md",
     "Makefile",
 ]
-DEFAULT_SCOPE_GLOBS = [".github/**/*.md", ".github/ISSUE_TEMPLATE/*.yml", "Scripts/*.py", "Docs/**/*"]
+DEFAULT_SCOPE_GLOBS = [
+    ".github/**/*.md",
+    ".github/ISSUE_TEMPLATE/*.yml",
+    "Scripts/*.py",
+    "Docs/**/*",
+    "IyanZign/**/*.md",
+    "IyanZignCore/**/*.md",
+    "IyanZignShared/**/*.md",
+    "IyanZignTests/**/*.md",
+    "IyanZignUITests/**/*.md",
+    "Extensions/**/*.md",
+    "Resources/**/*.md",
+]
 IGNORED_DIRECTORIES = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
 GITHUB_REFERENCE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)
 NAME_PATTERN = r"[A-Za-z0-9_.-]+"
+API_TIMEOUT = 10
+DISPLAY_NAME = re.compile(r"^(?P<indent>\s*)CFBundleDisplayName:\s*(?P<value>[^\n#]*?)\s*$", re.M)
+COPYRIGHT_HOLDER = re.compile(
+    r"copyright\s*\(c\)\s*\d{4}(?:\s*-\s*\d{4})?\s+(?P<name>[^\n]+)",
+    re.I,
+)
+
+
+def display_name_for(slug: str) -> str:
+    """Product label derived from the repository slug."""
+    if "-" in slug or "_" in slug:
+        parts = [part for part in re.split(r"[-_]+", slug) if part]
+        return " ".join(part[:1].upper() + part[1:] for part in parts)
+    return slug
+
+
+def fetch_owner_identity(owner: str) -> Optional[Dict[str, str]]:
+    """Owner name and numeric identifier from the GitHub API, when reachable."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "iyanzign-rebrand"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(f"https://api.github.com/users/{owner}", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=API_TIMEOUT) as response:
+            payload = json.load(response)
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    identity: Dict[str, str] = {}
+    if isinstance(payload.get("id"), int):
+        identity["id"] = str(payload["id"])
+    name = str(payload.get("name") or "").strip()
+    identity["name"] = name or str(payload.get("login") or owner).strip()
+    return identity
+
+
+def detect_display_name(files: Sequence[Tuple[Path, str]]) -> Optional[str]:
+    """Display name the project file currently declares for the application."""
+    for path, text in files:
+        if path.name != "project.yml":
+            continue
+        match = DISPLAY_NAME.search(text)
+        if match:
+            return match.group("value")
+    return None
+
+
+def detect_author_name(files: Sequence[Tuple[Path, str]]) -> Optional[str]:
+    """Copyright holder declared by the license, used as the author identity."""
+    for path, text in files:
+        if path.name != "LICENSE":
+            continue
+        match = COPYRIGHT_HOLDER.search(text)
+        if match:
+            return match.group("name").strip()
+    return None
+
+
+def apply_display_name(text: str, old: str, new: str) -> Tuple[str, int]:
+    """Rewrite ``CFBundleDisplayName`` values that start with the old label."""
+    if not old or old == new:
+        return text, 0
+    pattern = re.compile(rf"^(?P<indent>\s*)CFBundleDisplayName:\s*{re.escape(old)}(?P<suffix>[^\n]*)$", re.M)
+
+    def replace(match: "re.Match[str]") -> str:
+        return f"{match.group('indent')}CFBundleDisplayName: {new}{match.group('suffix')}"
+
+    return pattern.subn(replace, text)
+
+
+def apply_author_name(text: str, old: str, new: str) -> Tuple[str, int]:
+    """Rewrite whole-word occurrences of the author name."""
+    if not old or not new or old == new:
+        return text, 0
+    pattern = re.compile(rf"(?<![\w.-]){re.escape(old)}(?![\w.-])")
+    return pattern.subn(new, text)
 
 
 @dataclass
@@ -220,6 +329,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--owner", help="New GitHub username or organization (default: GITHUB_REPOSITORY, else the origin remote)")
     parser.add_argument("--repo", help="New repository name (default: GITHUB_REPOSITORY, else the origin remote)")
     parser.add_argument("--owner-id", default=None, help="Numeric identifier of the new owner, used to rebuild the noreply commit address")
+    parser.add_argument("--github-api", action=argparse.BooleanOptionalAction, default=True,
+                        help="Read the owner display name and identifier from the GitHub API (default: on)")
+    parser.add_argument("--display-name", default=None, help="New application display name (default: derived from the repository slug)")
+    parser.add_argument("--author-name", default=None, help="New author identity (default: the owner name reported by the GitHub API)")
+    parser.add_argument("--old-display-name", default=None, help="Previous application display name; detected from project.yml by default")
+    parser.add_argument("--old-author-name", default=None, help="Previous author identity; detected from LICENSE by default")
     parser.add_argument("--old-owner", default=None, help="Previous owner; detected from the content by default")
     parser.add_argument("--old-repo", default=None, help="Previous repository name; detected from the content by default")
     parser.add_argument("--root", type=Path, default=Path("."), help="Repository root (default: current directory)")
@@ -257,20 +372,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             files.append((path, text))
     sources = resolve_source(args, root, files, target)
 
-    if not sources:
-        print(f"Content already references {new_owner}/{new_repo}; nothing to synchronize.")
-        return 0
+    # The owner display name and the numeric identifier are derived from the
+    # GitHub API so that a transfer to a renamed account carries the new author
+    # identity, the new commit address, and the new product label with it.
+    fetched: Dict[str, str] = {}
+    if args.github_api:
+        identity = fetch_owner_identity(new_owner)
+        if identity:
+            fetched = identity
+        else:
+            print("note: the GitHub API could not be reached; pass --owner-id and --author-name to override.")
+    owner_id = args.owner_id or fetched.get("id")
+    author_name = args.author_name or fetched.get("name")
+    old_author = args.old_author_name or detect_author_name(files)
+    old_display = args.old_display_name or detect_display_name(files)
+    new_display = args.display_name or display_name_for(new_repo)
+    author_stale = bool(old_author and author_name and old_author != author_name)
+    display_stale = bool(old_display and old_display != new_display)
+    name_sources = []
+    if display_stale:
+        name_sources.append(f"display name {old_display!r} -> {new_display!r}")
+    if author_stale:
+        name_sources.append(f"author {old_author!r} -> {author_name!r}")
 
-    described = ", ".join(f"{owner}/{repo}" for owner, repo in sources)
-    if args.check:
-        print(f"Repository is {new_owner}/{new_repo} but content still references {described}; synchronization required.")
-        return 1
-
-    print(f"Synchronizing {described} -> {new_owner}/{new_repo}")
-    if not args.owner_id:
-        print("note: --owner-id not given; noreply commit addresses are left for a manual follow-up.")
-
-    rule_sets = [build_rules(owner, repo, new_owner, new_repo, args.owner_id) for owner, repo in sources]
+    rule_sets = [build_rules(owner, repo, new_owner, new_repo, owner_id) for owner, repo in sources]
     changes: List[Change] = []
     leftovers: List[str] = []
     noreply_leftovers: List[str] = []
@@ -281,6 +406,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             after, applied = apply_rules(after, rules)
             for label, count in applied.items():
                 counts[label] = counts.get(label, 0) + count
+        if display_stale and old_display and path.name == "project.yml":
+            after, count = apply_display_name(after, old_display, new_display)
+            if count:
+                counts["display name"] = count
+        if author_stale and old_author and author_name:
+            after, count = apply_author_name(after, old_author, author_name)
+            if count:
+                counts["author identity"] = count
         rel = str(path.relative_to(root))
         changes.append(Change(path=path, label=rel, before=before, after=after, replacements=counts))
         for number, line in enumerate(after.splitlines(), start=1):
@@ -293,6 +426,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     noreply_leftovers.append(f"{rel}:{number}: {line.strip()[:120]}")
 
     changed = [change for change in changes if change.changed]
+    described = ", ".join(f"{owner}/{repo}" for owner, repo in sources) if sources else "no stale URL"
+
+    if not sources and not changed:
+        print(f"Content already references {new_owner}/{new_repo}; nothing to synchronize.")
+        return 0
+
+    if args.check:
+        details = "; ".join([f"references {described}"] + name_sources) if name_sources else f"references {described}"
+        print(f"Repository is {new_owner}/{new_repo} but content still {details}; synchronization required.")
+        return 1
+
+    print(f"Synchronizing {described} -> {new_owner}/{new_repo}")
+    for description in name_sources:
+        print(f"  also updating {description}")
+    if not owner_id:
+        print("note: no owner identifier was available; noreply commit addresses are left for a manual follow-up.")
     total = sum(sum(change.replacements.values()) for change in changed)
     for change in changes:
         if change.changed:

@@ -209,6 +209,9 @@ jobs:
           owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null || true)"
           arguments=(--owner "$owner" --repo "$slug")
           if [[ -n "$owner_id" ]]; then arguments+=(--owner-id "$owner_id"); fi
+          # The display name and the author identity are derived from the same
+          # API response, so a rename carries the product label, the copyright
+          # holder, and the commit address with it.
           python3 Scripts/rebrand_repo.py ${arguments[@]+"${arguments[@]}"}
           python3 Scripts/preflight_check.py --only document_links,footprint,identity
           rm -f .git/hooks/*
@@ -217,6 +220,7 @@ jobs:
           git add -A
           body="$(printf '%s\n' \
             "- Rewrite every URL, badge, meta tag, and slug to $TARGET_REPOSITORY because the repository was renamed or transferred" \
+            "- Keep the display name in project.yml, the copyright holder, and the commit address aligned with the current owner" \
             "- Verified by the preflight before pushing, with no trailers")"
           git commit --no-verify -m "chore: synchronize repository identity after rename" -m "$body"
           git push origin "HEAD:$BRANCH"

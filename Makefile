@@ -53,8 +53,12 @@ ARCHIVE_PATH        := $(BUILD_DIR)/$(APP_NAME).xcarchive
 EXPORT_DIR          := $(BUILD_DIR)/Export
 REPORTS_DIR         := $(BUILD_DIR)/Reports
 
+PROJECT_SPEC        := project.yml
+XCODE_PROJECT_NAME  := $(APP_NAME)
 XCODE_WORKSPACE     := $(firstword $(wildcard *.xcworkspace))
-XCODE_PROJECT       := $(firstword $(wildcard *.xcodeproj))
+# The Xcode project is generated from project.yml; when it has not been
+# generated yet the expected path is used so that `make project` can create it.
+XCODE_PROJECT       := $(or $(firstword $(wildcard *.xcodeproj)),$(if $(wildcard $(PROJECT_SPEC)),$(XCODE_PROJECT_NAME).xcodeproj))
 XCODEBUILD_TARGET   := $(if $(XCODE_WORKSPACE),-workspace $(XCODE_WORKSPACE),$(if $(XCODE_PROJECT),-project $(XCODE_PROJECT),))
 
 XCODEBUILD_FLAGS    := -quiet \
@@ -64,13 +68,13 @@ XCODEBUILD_FLAGS    := -quiet \
                        PRODUCT_BUNDLE_IDENTIFIER=$(BUNDLE_ID)
 
 PYTHON              ?= python3
-SWIFT_SOURCES       := $(shell find IyanZign Core Tests -name '*.swift' 2>/dev/null | head -n 1)
+SWIFT_SOURCES       := $(shell find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' 2>/dev/null | head -n 1)
 
 # Guard printed when a build target is invoked before the Xcode project exists.
 define require_xcode
 	@if [ -z "$(XCODEBUILD_TARGET)" ]; then \
-		echo "No Xcode project or workspace exists at the repository root yet."; \
-		echo "See Docs/ARCHITECTURE.md for the planned target layout."; \
+		echo "No Xcode project, workspace, or project.yml exists at the repository root."; \
+		echo "See Docs/ARCHITECTURE.md for the target layout."; \
 		exit 1; \
 	fi
 	@command -v xcodebuild >/dev/null 2>&1 || { echo "xcodebuild is required (install the full toolchain)."; exit 1; }
@@ -89,7 +93,7 @@ endef
 # ---------------------------------------------------------------------------
 # Targets
 # ---------------------------------------------------------------------------
-.PHONY: help setup lint format analyze build build-macos test archive export \
+.PHONY: help setup project lint format analyze build build-macos test archive export \
         validate notes feeds preflight rebrand governance identity commit description version clean
 
 help: ## Show every available target
@@ -101,8 +105,19 @@ setup: ## Verify the local toolchain and clear the git hooks directory
 	@command -v xcodebuild >/dev/null 2>&1 && xcodebuild -version || echo "xcodebuild not found — build targets unavailable"
 	@command -v swift >/dev/null 2>&1 && swift --version 2>&1 | head -n 1 || echo "swift not found"
 	@command -v swiftlint >/dev/null 2>&1 && swiftlint version || echo "swiftlint not found — lint targets unavailable"
+	@command -v xcodegen >/dev/null 2>&1 && xcodegen version || echo "xcodegen not found — project generation unavailable"
 	@$(PYTHON) --version
 	@rm -f .git/hooks/* && echo "git hooks directory cleared"
+
+project: ## Generate the Xcode project from project.yml (falls back to a checked-in project)
+	@if command -v xcodegen >/dev/null 2>&1 && [ -f $(PROJECT_SPEC) ]; then \
+		xcodegen generate --spec $(PROJECT_SPEC); \
+	elif [ -d "$(XCODE_PROJECT)" ] || [ -d "$(XCODE_WORKSPACE)" ]; then \
+		echo "xcodegen is not installed; using the existing project."; \
+	else \
+		echo "xcodegen is required to generate $(XCODE_PROJECT_NAME).xcodeproj (brew install xcodegen)."; \
+		exit 1; \
+	fi
 
 lint: ## Run SwiftLint in strict mode (warnings fail)
 	$(skip_without_sources)
@@ -114,33 +129,33 @@ format: ## Apply automatic style fixes with SwiftLint and swift-format
 	$(require_swiftlint)
 	swiftlint --fix --quiet
 	@if command -v swift-format >/dev/null 2>&1; then \
-		find IyanZign Core Tests -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
+		find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
 	fi
 
-analyze: ## Run the static analyzer over every target
+analyze: project ## Run the static analyzer over every target
 	$(skip_without_sources)
 	$(require_xcode)
 	xcodebuild $(XCODEBUILD_TARGET) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-destination '$(IOS_DESTINATION)' $(XCODEBUILD_FLAGS) analyze
 
-build: ## Build the iOS and iPadOS application (Debug by default)
+build: project ## Build the iOS and iPadOS application (Debug by default)
 	$(require_xcode)
 	xcodebuild $(XCODEBUILD_TARGET) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-destination '$(IOS_DESTINATION)' $(XCODEBUILD_FLAGS) build
 
-build-macos: ## Build the macOS application (Debug by default)
+build-macos: project ## Build the macOS application (Debug by default)
 	$(require_xcode)
 	xcodebuild $(XCODEBUILD_TARGET) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-destination '$(MAC_DESTINATION)' $(XCODEBUILD_FLAGS) build
 
-test: ## Run the test plan on an iOS simulator
+test: project ## Run the test plan on an iOS simulator
 	$(require_xcode)
 	mkdir -p $(REPORTS_DIR)
 	xcodebuild $(XCODEBUILD_TARGET) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-destination '$(TEST_DESTINATION)' -resultBundlePath $(REPORTS_DIR)/$(APP_NAME).xcresult \
 		$(XCODEBUILD_FLAGS) test
 
-archive: ## Produce a signed Release archive for distribution
+archive: project ## Produce a signed Release archive for distribution
 	$(require_xcode)
 	mkdir -p $(BUILD_DIR)
 	xcodebuild $(XCODEBUILD_TARGET) -scheme $(SCHEME) -configuration Release \
@@ -176,10 +191,13 @@ feeds: ## Regenerate the documentation release feed (Docs/releases.json, Docs/ap
 preflight: ## Run every repository policy check (run before every push)
 	@$(PYTHON) Scripts/preflight_check.py
 
-rebrand: ## Rebrand the hosting identity: make rebrand NEW_OWNER=name NEW_REPO=name [OWNER_ID=123 DRY_RUN=1 SET_REMOTE=1]
-	@test -n "$(NEW_OWNER)" -a -n "$(NEW_REPO)" || { echo "usage: make rebrand NEW_OWNER=<owner> NEW_REPO=<repo> [OWNER_ID=<id>] [DRY_RUN=1] [SET_REMOTE=1]"; exit 2; }
+rebrand: ## Rebrand the hosting identity: make rebrand NEW_OWNER=name NEW_REPO=name [OWNER_ID=123 DISPLAY_NAME=... AUTHOR_NAME=... DRY_RUN=1 SET_REMOTE=1]
+	@test -n "$(NEW_OWNER)" -a -n "$(NEW_REPO)" || { echo "usage: make rebrand NEW_OWNER=<owner> NEW_REPO=<repo> [OWNER_ID=<id>] [DISPLAY_NAME=<label>] [AUTHOR_NAME=<name>] [DRY_RUN=1] [SET_REMOTE=1]"; exit 2; }
 	@$(PYTHON) Scripts/rebrand_repo.py --owner "$(NEW_OWNER)" --repo "$(NEW_REPO)" \
-		$(if $(OWNER_ID),--owner-id $(OWNER_ID),) $(if $(DRY_RUN),--dry-run,) $(if $(SET_REMOTE),--set-remote,)
+		$(if $(OWNER_ID),--owner-id $(OWNER_ID),) \
+		$(if $(DISPLAY_NAME),--display-name "$(DISPLAY_NAME)",) \
+		$(if $(AUTHOR_NAME),--author-name "$(AUTHOR_NAME)",) \
+		$(if $(DRY_RUN),--dry-run,) $(if $(SET_REMOTE),--set-remote,)
 
 governance: ## Verify repository governance (version, changelog, hooks, history)
 	@rm -f .git/hooks/*
