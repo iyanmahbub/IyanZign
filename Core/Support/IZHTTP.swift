@@ -176,7 +176,7 @@ public struct IZRetryPolicy: Sendable {
             } catch let error as IZError where error.isRetryable && attempt < attempts {
                 lastError = error
                 try? await Task.sleep(for: delay)
-                delay = delay * 2
+                delay *= 2
             } catch {
                 throw error
             }

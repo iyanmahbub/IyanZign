@@ -75,12 +75,6 @@ extension IZError {
         }
     }
 
-    /// Whether the developer portal reported the weekly App ID limit.
-    public var isWeeklyLimit: Bool {
-        guard case .quota(let detail) = self else { return false }
-        return detail.contains("9120") || detail.lowercased().contains("weekly")
-    }
-
     /// Human-readable detail without the boundary prefix.
     public var detail: String {
         switch self {
