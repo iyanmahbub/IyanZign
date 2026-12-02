@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Write summary and open a tracking issue on failure
         shell: bash

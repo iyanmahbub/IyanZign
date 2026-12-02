@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Regenerate the release feed
         shell: bash
@@ -47,10 +47,10 @@ jobs:
           python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/appcast.xml"); print("appcast.xml is well-formed XML")'
 
       - name: Configure site
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: Docs
 
@@ -68,4 +68,4 @@ jobs:
     steps:
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

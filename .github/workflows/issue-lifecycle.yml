@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Mark stale and close expired
-        uses: actions/stale@v9
+        uses: actions/stale@v11
         with:
           repo-token: ${{ github.token }}
           operations-per-run: 200

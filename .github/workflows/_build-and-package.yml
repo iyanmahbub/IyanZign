@@ -115,7 +115,7 @@ jobs:
     # available inside step-level keys, so derived paths are declared per step.
     steps:
       - name: Check out sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -398,7 +398,7 @@ jobs:
 
       - name: Upload packages
         if: inputs.upload-artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-${{ inputs.configuration }}
           path: |
@@ -409,7 +409,7 @@ jobs:
 
       - name: Upload test results and build logs
         if: always() && inputs.upload-artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-results
           path: |
