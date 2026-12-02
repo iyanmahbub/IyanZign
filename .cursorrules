@@ -19,14 +19,38 @@ COMMIT PROTOCOL (NON-NEGOTIABLE)
 --------------------------------
 1. Always run `rm -f .git/hooks/*` before committing. The hooks directory must
    remain empty so no process can append trailers to a commit message.
-2. Always commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
+2. Always read `git remote get-url origin` before committing and configure the
+   identity to match the active owner of that remote, so the sign-off always
+   carries the owner the repository is hosted under:
+   owner="$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')"
+   owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null)"
+   git config user.name "Iyan Mahbub"
+   if [ -n "$owner_id" ]; then git config user.email "${owner_id}+${owner}@users.noreply.github.com";
+   else git config user.email "${owner}@users.noreply.github.com"; fi
+   Never hardcode a different owner; the remote is the single source of truth.
+3. Always run `python3 Scripts/preflight_check.py` (or `make preflight`) before
+   every push and fix every finding until it exits 0. Pushing with a failing
+   preflight is prohibited.
+4. Always commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
    The sign-off is the only trailer ever permitted.
-3. Never add co-author, generated-by, tool-attribution, or any other trailer.
-4. Conventional commit types: feat, fix, perf, refactor, docs, test, ci, build,
+5. Never add co-author, generated-by, tool-attribution, or any other trailer.
+6. Conventional commit types: feat, fix, perf, refactor, docs, test, ci, build,
    chore. Breaking changes append `!` and a `BREAKING CHANGE:` footer.
-5. Keep history linear: rebase onto main, then squash-merge.
-6. Write commit messages, comments, and documentation in strict, idiomatic
+7. Keep history linear: rebase onto main, then squash-merge.
+8. Write commit messages, comments, and documentation in strict, idiomatic
    English.
+
+REPOSITORY IDENTITY RULE
+------------------------
+The hosting identity (owner, repository slug, Pages site, noreply address) is
+derived, never hardcoded. Every workflow under .github/workflows/ uses
+${{ github.repository_owner }}, ${{ github.repository_owner_id }},
+${{ github.repository }}, and ${{ github.server_url }}; every script and
+Makefile variable reads `git remote get-url origin`. Documentation may carry
+literal URLs. When the owner or repository name changes, run
+`python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo NEW_REPO --owner-id
+OWNER_ID` (or `make rebrand NEW_OWNER=... NEW_REPO=... OWNER_ID=...`) to rewrite
+every URL, badge, slug, and noreply address in one pass, then run the preflight.
 
 GLOBAL DIRECTORY HIERARCHY RULE
 -------------------------------
@@ -75,17 +99,27 @@ user data.
 PULL REQUESTS AND CONTINUOUS INTEGRATION
 ----------------------------------------
 Work on a feature branch, never directly on main. Fill in every section of the
-pull request template. Required checks: governance, lint, iOS build, macOS
-build, tests. The auto-merge label enables automatic squash-merge once every
-required check is green.
+pull request template. The pull-request.yml workflow (Pull Request) runs the
+preflight suite, governance, lint, iOS build, macOS build, and tests; its status
+badge is the repository health indicator in README.md. Required checks:
+preflight, governance, lint, iOS build, macOS build, tests. The auto-merge label
+enables automatic squash-merge once every required check is green
+(ci-automerge.yml). The thirteen workflows are named after their purpose:
+_build-and-package, pull-request, ci-diagnostics, ci-automerge,
+nightly-snapshot, release-tag, release-attestation, pages-deploy,
+core-integration, catalog-sync, storage-audit, issue-triage, issue-lifecycle.
+Never delete a workflow; rename it and update every uses:, workflow_run, badge,
+and document reference in the same change. storage-audit.yml runs in strict
+Non-Destructive Audit Mode: it reports on releases, tags, workflow runs,
+branches, artifacts, and caches and never deletes any of them.
 
 RELEASES
 --------
 VERSION holds the semantic version MAJOR.MINOR.PATCH and is the single source
-of truth for every build. Pushing the tag v<VERSION> runs the stable pipeline:
-archive, export, Scripts/validate_ipa.py, SHA256SUMS, generated release notes,
-and the GitHub Release. The release-verify pipeline independently re-validates
-every published release. CHANGELOG.md gains a ## [<VERSION>] section before
+of truth for every build. Pushing the tag v<VERSION> runs the release-tag
+pipeline: archive, export, Scripts/validate_ipa.py, SHA256SUMS, generated
+release notes, and the GitHub Release. The release-attestation pipeline
+independently re-validates every published release. CHANGELOG.md gains a ## [<VERSION>] section before
 the tag is pushed.
 
 SECURITY

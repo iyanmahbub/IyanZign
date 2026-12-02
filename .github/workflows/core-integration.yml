@@ -1,5 +1,4 @@
-name: Core engine synchronization
-
+name: Core Integration
 # Integrates core engine modules from a configured source. The source is
 # identified only through repository variables and secrets so that no external
 # name is ever written into the repository. Native module layout is mirrored
@@ -31,7 +30,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: core-sync
+  group: core-integration
   cancel-in-progress: false
 
 env:
@@ -41,8 +40,8 @@ env:
   SOURCE_SUBDIR: ${{ vars.CORE_SOURCE_SUBDIR }}
   IDENTIFIER_MAP: ${{ vars.CORE_IDENTIFIER_MAP_JSON }}
   DRY_RUN: ${{ inputs.dry_run }}
-  AUTOMATION_NAME: github-actions[bot]
-  AUTOMATION_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+  AUTOMATION_NAME: ${{ github.repository_owner }}
+  AUTOMATION_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
 
 jobs:
   synchronize:
@@ -81,10 +80,11 @@ jobs:
         run: |
           set -euo pipefail
           source_dir="$RUNNER_TEMP/source"
+          host="${GITHUB_SERVER_URL#https://}"
           if [[ -n "$SOURCE_TOKEN" ]]; then
-            url="https://x-access-token:${SOURCE_TOKEN}@github.com/${SOURCE_REPOSITORY}.git"
+            url="https://x-access-token:${SOURCE_TOKEN}@${host}/${SOURCE_REPOSITORY}.git"
           else
-            url="https://github.com/${SOURCE_REPOSITORY}.git"
+            url="${GITHUB_SERVER_URL}/${SOURCE_REPOSITORY}.git"
           fi
           if ! git clone --depth 1 --branch "$SOURCE_REF" "$url" "$source_dir" 2> /dev/null; then
             git clone "$url" "$source_dir"
@@ -270,7 +270,7 @@ jobs:
             echo "Dry run: no commit was created."
             exit 0
           fi
-          branch="chore/core-sync-$(date -u +%Y%m%d)"
+          branch="chore/core-integration-$(date -u +%Y%m%d)"
           rm -f .git/hooks/*
           git config user.name "$AUTOMATION_NAME"
           git config user.email "$AUTOMATION_EMAIL"

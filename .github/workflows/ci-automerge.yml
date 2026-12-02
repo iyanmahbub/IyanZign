@@ -1,5 +1,4 @@
-name: Auto-merge green
-
+name: CI Automerge
 # Applies the auto-merge label contract: a pull request carrying the
 # `auto-merge` label is squash-merged by the hosting platform as soon as every
 # check is green and the branch is up to date. This workflow only arms the
@@ -11,7 +10,7 @@ on:
       - labeled
   workflow_run:
     workflows:
-      - Continuous Integration
+      - Pull Request
     types:
       - completed
 

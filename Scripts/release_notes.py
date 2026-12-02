@@ -126,6 +126,22 @@ def run_git(args: Sequence[str], cwd: Path) -> str:
     return completed.stdout
 
 
+REMOTE_REPOSITORY = re.compile(r"github\.com[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$")
+
+
+def default_repository(cwd: Path) -> str:
+    """Owner/name from the environment, else the origin remote; never hardcoded."""
+    from_env = os.environ.get("GITHUB_REPOSITORY")
+    if from_env:
+        return from_env
+    try:
+        url = run_git(["remote", "get-url", "origin"], cwd).strip()
+    except GitError:
+        return ""
+    match = REMOTE_REPOSITORY.search(url)
+    return f"{match.group(1)}/{match.group(2)}" if match else ""
+
+
 def resolve_previous_tag(to_ref: str, cwd: Path) -> Optional[str]:
     """Return the closest `v*` tag reachable from the parent of ``to_ref``."""
     try:
@@ -291,7 +307,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--version", default=default_version, help="Version label for the heading. Defaults to the VERSION file.")
     parser.add_argument("--date", help="Release date as YYYY-MM-DD. Defaults to today (UTC).")
     parser.add_argument("--output", "-o", default="-", help="Output path, or '-' for standard output (default).")
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "iyanmahbub/IyanZign"), help="Owner/name used for the comparison link.")
+    parser.add_argument("--repo", default=None, help="Owner/name used for the comparison link (default: GITHUB_REPOSITORY, else the origin remote).")
     parser.add_argument("--repo-dir", default=".", help="Path to the Git repository (default: current directory).")
     parser.add_argument("--heading-level", type=int, default=2, choices=range(1, 5), help="Markdown heading level for the title (default: 2).")
     parser.add_argument("--include-hashes", dest="include_hashes", action="store_true", default=True, help="Append short commit hashes (default).")
@@ -321,6 +337,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cwd = Path(args.repo_dir).resolve()
     if not (cwd / ".git").exists():
         print(f"error: {cwd} is not a Git repository", file=sys.stderr)
+        return 2
+    repository = args.repo or default_repository(cwd)
+    if not repository:
+        print("error: --repo is required when GITHUB_REPOSITORY is unset and the origin remote is unavailable", file=sys.stderr)
         return 2
 
     release_date = dt.date.today()
@@ -355,7 +375,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         version=args.version,
         from_ref=from_ref,
         to_ref=args.to_ref,
-        repo=args.repo,
+        repo=repository,
         release_date=release_date,
         include_hashes=args.include_hashes,
         include_contributors=args.include_contributors,

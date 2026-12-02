@@ -1,5 +1,4 @@
-name: Reusable build
-
+name: Build and Package
 # Single source of truth for compiling, testing, linting, archiving, exporting,
 # and validating IyanZign on a macOS build host. Every other workflow that needs
 # a build calls this one; nothing duplicates its logic.

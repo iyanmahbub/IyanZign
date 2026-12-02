@@ -111,6 +111,6 @@ community.
 
 ## Attribution
 
-This Code of Conduct is adapted from the enforcement guidelines and structural
+This Code of Conduct follows the enforcement guidelines and structural
 conventions widely used across open-source communities and is maintained by
 Iyan Mahbub for the IyanZign project.

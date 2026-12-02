@@ -31,6 +31,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -42,7 +43,7 @@ from xml.sax.saxutils import escape
 
 APP_NAME = "IyanZign"
 BUNDLE_ID = "com.iyanzign.app"
-DEFAULT_REPO = "iyanmahbub/IyanZign"
+REMOTE_REPOSITORY = re.compile(r"github\.com[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$")
 DEFAULT_API_BASE = "https://api.github.com"
 API_VERSION = "2022-11-28"
 USER_AGENT = f"{APP_NAME}-feed-synchronizer"
@@ -166,7 +167,16 @@ def extract_minimum_os(notes: str) -> Optional[str]:
 
 
 def default_repository() -> str:
-    return os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO)
+    """Owner/name from the environment, else the origin remote; never hardcoded."""
+    from_env = os.environ.get("GITHUB_REPOSITORY")
+    if from_env:
+        return from_env
+    try:
+        completed = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    match = REMOTE_REPOSITORY.search(completed.stdout.strip())
+    return f"{match.group(1)}/{match.group(2)}" if match else ""
 
 
 def default_site_url(repository: str) -> str:
@@ -302,7 +312,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         prog="sync_feeds.py",
         description="Regenerate the IyanZign documentation release feed from GitHub Releases.",
     )
-    parser.add_argument("--repo", default=default_repository(), help=f"Owner/name of the repository (default: {default_repository()})")
+    parser.add_argument("--repo", default=default_repository(), help="Owner/name of the repository (default: GITHUB_REPOSITORY, else the origin remote)")
     parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN") or None, help="API token; defaults to GITHUB_TOKEN when set")
     parser.add_argument("--api-url", default=DEFAULT_API_BASE, help=f"API base URL (default: {DEFAULT_API_BASE})")
     parser.add_argument("--docs-dir", type=Path, default=Path("Docs"), help="Directory receiving releases.json and appcast.xml (default: Docs)")
@@ -318,7 +328,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv if argv is not None else sys.argv[1:])
     site_url = (args.site_url or default_site_url(args.repo)).rstrip("/") + "/"
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
-        print(f"error: --repo must look like owner/name, got {args.repo!r}", file=sys.stderr)
+        print(f"error: --repo must look like owner/name, got {args.repo!r}; set GITHUB_REPOSITORY or pass --repo when the origin remote is unavailable", file=sys.stderr)
         return 2
 
     try:

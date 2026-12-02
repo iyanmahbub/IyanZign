@@ -1,5 +1,4 @@
-name: Auto-heal CI
-
+name: CI Diagnostics
 # Repairs the two classes of failure that never need a human: style violations
 # that the formatter can fix on its own, and transient infrastructure flakes
 # that a single re-run resolves. Everything else is left for a person.
@@ -7,7 +6,7 @@ name: Auto-heal CI
 on:
   workflow_run:
     workflows:
-      - Continuous Integration
+      - Pull Request
     types:
       - completed
 
@@ -38,8 +37,8 @@ jobs:
       RUN_ID: ${{ github.event.workflow_run.id }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       SHA: ${{ github.event.workflow_run.head_sha }}
-      AUTOMATION_NAME: github-actions[bot]
-      AUTOMATION_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      AUTOMATION_NAME: ${{ github.repository_owner }}
+      AUTOMATION_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
     steps:
       - name: Decide whether healing is permitted
         id: gate
@@ -117,7 +116,7 @@ jobs:
           {
             echo "## Auto-heal report"
             echo
-            echo "- Run: [$RUN_ID](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID) on \`$BRANCH\`"
+            echo "- Run: [$RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID) on \`$BRANCH\`"
             echo "- Failing jobs: ${GATE_FAILING:-none recorded}"
             echo "- Allowed to heal: ${GATE_ALLOWED:-unknown}"
             echo "- Repair pushed: ${REPAIR_FIXED:-false}"

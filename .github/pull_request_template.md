@@ -16,6 +16,7 @@
 
 <!-- How the change was verified: manual steps, tests added or run, builds performed. -->
 
+- [ ] `make preflight` exits with 0
 - [ ] `make lint` passes with zero warnings
 - [ ] `make test` passes locally
 - [ ] New or updated tests cover the change

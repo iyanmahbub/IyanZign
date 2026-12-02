@@ -1,5 +1,4 @@
-name: Pull request labeler
-
+name: Issue Triage
 # Classifies every pull request the moment it opens or changes: type from the
 # conventional commit prefix in the title, area from the files it touches,
 # breaking-change detection, and an exclusive size label. Labels that do not
@@ -18,7 +17,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: pr-labeler-${{ github.event.pull_request.number }}
+  group: issue-triage-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

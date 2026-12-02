@@ -1,5 +1,4 @@
-name: Maintenance
-
+name: Catalog Sync
 # Weekly repository upkeep: standard labels, governance invariants, local
 # documentation links, workflow health, stale branches, storage usage, and
 # issue triage. Produces a health report and opens a tracking issue when

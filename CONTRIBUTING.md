@@ -30,13 +30,21 @@ The commit protocol is mandatory and is verified in continuous integration.
 
 1. Run `rm -f .git/hooks/*` before every commit so that no local hook can
    append anything to a commit message.
-2. Commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
+2. Read `git remote get-url origin` and configure `user.name` and
+   `user.email` to match the owner of that remote
+   (`<owner id>+<owner>@users.noreply.github.com`), so the sign-off always
+   carries the owner the repository is hosted under. Never hardcode a
+   different owner.
+3. Run `make preflight` (or `python3 Scripts/preflight_check.py`) before
+   every push and fix every finding until it exits `0`. The same suite runs
+   in the pull request workflow and fails the build on any finding.
+4. Commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
    The sign-off certifies that you wrote the change or have the right to
    submit it under the GNU GPL-3.0 license.
-3. Never add co-author, generated-by, or tool-attribution trailers.
-4. Use conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
+5. Never add co-author, generated-by, or tool-attribution trailers.
+6. Use conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
    `test`, `ci`, `build`, `chore`.
-5. Write messages and comments in strict, idiomatic English.
+7. Write messages and comments in strict, idiomatic English.
 
 ## Repository Rules
 
@@ -84,8 +92,8 @@ attribution anywhere in the repository.
    layout changes.
 4. Open the pull request against `main` and complete every section of the
    template.
-5. Confirm that the governance, lint, iOS build, macOS build, and test checks
-   are green.
+5. Confirm that the preflight, governance, lint, iOS build, macOS build, and
+   test checks are green.
 6. Apply the `auto-merge` label if you want the change squash-merged
    automatically once every required check passes.
 

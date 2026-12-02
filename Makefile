@@ -26,7 +26,11 @@ APP_NAME            := IyanZign
 BUNDLE_ID           := com.iyanzign.app
 URL_SCHEME          := iyanzign://
 APP_GROUP           := group.com.iyanzign.app
-REPOSITORY          := iyanmahbub/IyanZign
+# The hosting identity is derived from the origin remote so that a rename or
+# transfer of the repository never leaves a stale owner or slug behind.
+REMOTE_URL          := $(shell git remote get-url origin 2>/dev/null)
+REPOSITORY          := $(patsubst %.git,%,$(notdir $(REMOTE_URL)))
+OWNER               := $(shell git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$$##')
 
 VERSION_FILE        := VERSION
 VERSION             := $(shell cat $(VERSION_FILE) 2>/dev/null | tr -d '[:space:]')
@@ -86,7 +90,7 @@ endef
 # Targets
 # ---------------------------------------------------------------------------
 .PHONY: help setup lint format analyze build build-macos test archive export \
-        validate notes feeds governance commit version clean
+        validate notes feeds preflight rebrand governance commit version clean
 
 help: ## Show every available target
 	@awk 'BEGIN { FS = ":.*##"; printf "\nIyanZign %s (build %s, %s)\n\n", "$(VERSION)", "$(BUILD_NUMBER)", "$(GIT_SHA)" } \
@@ -169,7 +173,15 @@ notes: ## Generate release notes from the previous tag to HEAD
 feeds: ## Regenerate the documentation release feed (Docs/releases.json, Docs/appcast.xml)
 	$(PYTHON) Scripts/sync_feeds.py --repo $(REPOSITORY) --docs-dir Docs
 
-governance: ## Verify repository governance (version, changelog, hooks, footprint)
+preflight: ## Run every repository policy check (run before every push)
+	@$(PYTHON) Scripts/preflight_check.py
+
+rebrand: ## Rebrand the hosting identity: make rebrand NEW_OWNER=name NEW_REPO=name [OWNER_ID=123 DRY_RUN=1 SET_REMOTE=1]
+	@test -n "$(NEW_OWNER)" -a -n "$(NEW_REPO)" || { echo "usage: make rebrand NEW_OWNER=<owner> NEW_REPO=<repo> [OWNER_ID=<id>] [DRY_RUN=1] [SET_REMOTE=1]"; exit 2; }
+	@$(PYTHON) Scripts/rebrand_repo.py --owner "$(NEW_OWNER)" --repo "$(NEW_REPO)" \
+		$(if $(OWNER_ID),--owner-id $(OWNER_ID),) $(if $(DRY_RUN),--dry-run,) $(if $(SET_REMOTE),--set-remote,)
+
+governance: ## Verify repository governance (version, changelog, hooks, history)
 	@rm -f .git/hooks/*
 	@echo '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "VERSION must be semantic (MAJOR.MINOR.PATCH)."; exit 1; }
 	@grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
@@ -179,10 +191,15 @@ governance: ## Verify repository governance (version, changelog, hooks, footprin
 		echo "History contains co-author trailers; rewrite the offending commits."; exit 1; \
 	fi
 	@echo "governance: no co-author trailers in history"
+	@$(PYTHON) Scripts/preflight_check.py
+	@echo "governance: preflight passed"
 
 commit: ## Commit staged changes with the mandated flags — make commit MSG="type(scope): subject"
 	@if [ -z "$(MSG)" ]; then echo 'Usage: make commit MSG="type(scope): subject"'; exit 1; fi
 	@rm -f .git/hooks/*
+	@owner="$(OWNER)"; owner_id="$$(gh api "users/$$owner" --jq .id 2>/dev/null)"; \
+	if [ -n "$$owner_id" ]; then git config user.email "$${owner_id}+$${owner}@users.noreply.github.com"; \
+	else git config user.email "$${owner}@users.noreply.github.com"; fi
 	git commit --no-verify -s -m "$(MSG)"
 
 version: ## Print the current version

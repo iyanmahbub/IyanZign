@@ -66,7 +66,7 @@ fails continuous integration.
 
 ## Module Integration
 
-Core engines are synchronized by the `core-sync` workflow:
+Core engines are synchronized by the `core-integration` workflow:
 
 1. The source is named only through repository variables
    (`CORE_SOURCE_REPOSITORY`, `CORE_SOURCE_REF`, `CORE_TARGET_DIR`,
@@ -107,21 +107,48 @@ Core engines are synchronized by the `core-sync` workflow:
 
 ## Build and Release Pipelines
 
-| Workflow               | Trigger                              | Responsibility                                                            |
-| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
-| `_reusable-build.yml`  | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
-| `ci.yml`               | Push to `main`, pull request         | Governance (version, changelog, hierarchy, sign-off), iOS and macOS builds with tests |
-| `auto-heal-ci.yml`     | Continuous Integration failed        | Apply automatic formatting and push once, otherwise re-run failed jobs once |
-| `auto-merge-green.yml` | `auto-merge` label, CI success        | Arm platform squash auto-merge when every check is green                 |
-| `nightly.yml`          | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
-| `stable.yml`           | Tag `v<VERSION>`                     | Verify tag and changelog, Release builds, export, validate, notes, checksums, publish |
-| `release-verify.yml`   | Release published                    | Download assets as a user would, verify checksums, validate packages and metadata |
-| `pages.yml`            | Changes under `Docs/`                | Regenerate feeds and deploy the documentation site                       |
-| `core-sync.yml`        | Weekly schedule or manual            | Mirror, sanitize, and verify core engine modules in a pull request       |
-| `maintenance.yml`      | Weekly schedule                      | Labels, invariants, documentation links, health report                   |
-| `cleanup.yml`          | Monthly schedule or manual           | Prune merged branches, old runs, caches, and artifacts                   |
-| `pr-labeler.yml`       | Pull request activity                | Type, area, breaking-change, and size labels                             |
-| `stale.yml`            | Daily schedule                       | Mark and close stale issues and pull requests                           |
+| Workflow                    | Trigger                              | Responsibility                                                            |
+| --------------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
+| `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
+| `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, sign-off), iOS and macOS builds with tests |
+| `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
+| `ci-automerge.yml`          | `auto-merge` label, Pull Request success | Arm platform squash auto-merge when every check is green               |
+| `nightly-snapshot.yml`      | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
+| `release-tag.yml`           | Tag `v<VERSION>`                     | Verify tag and changelog, Release builds, export, validate, notes, checksums, publish |
+| `release-attestation.yml`   | Release published                    | Download assets as a user would, verify checksums, validate packages and metadata |
+| `pages-deploy.yml`          | Changes under `Docs/`                | Regenerate feeds and deploy the documentation site                       |
+| `core-integration.yml`     | Weekly schedule or manual            | Mirror, sanitize, and verify core engine modules in a pull request       |
+| `catalog-sync.yml`          | Weekly schedule                      | Labels, invariants, documentation links, health report                   |
+| `storage-audit.yml`         | Monthly schedule or manual           | Non-destructive audit of releases, tags, branches, runs, artifacts, and caches |
+| `issue-triage.yml`          | Pull request activity                | Type, area, breaking-change, and size labels                             |
+| `issue-lifecycle.yml`       | Daily schedule                       | Mark and close stale issues and pull requests                           |
+
+The status badge in `README.md` tracks `pull-request.yml`, the workflow every
+other automation keys on by name.
+
+### Repository Identity and Preflight
+
+No workflow hardcodes the hosting identity. Automated commits carry
+`${{ github.repository_owner }}` and
+`${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com`;
+release links and API paths are built from `${{ github.repository }}` and
+`${{ github.server_url }}`. Scripts and the `Makefile` derive the owner and
+slug from `git remote get-url origin`, so a transfer or rename of the
+repository needs no workflow change. Documentation carries literal URLs;
+`Scripts/rebrand_repo.py` rewrites every URL, badge, slug, and noreply address
+in one pass when the identity changes.
+
+`Scripts/preflight_check.py` is the single policy gate. It validates the
+semantic version, the changelog header, the Global Directory Hierarchy Rule,
+YAML structure and expression contexts of every workflow, workflow references
+(local `uses:` paths, `workflow_run` subscriptions, status badges), Python and
+shell syntax, Markdown links, the zero-footprint rule, sign-off identity
+against the origin owner, and the absence of active git hooks. `make preflight`
+runs it locally; the governance job of `pull-request.yml` runs it on every
+change and fails the build on any finding. `storage-audit.yml` complements it
+in strict Non-Destructive Audit Mode: it inventories what has aged past the
+threshold and never deletes a release, tag, branch, workflow run, log,
+artifact, or cache.
 
 ### Runner Selection
 
@@ -137,16 +164,16 @@ change, and the reusable build workflow also accepts a per-call `runner` input.
 CHANGELOG section + VERSION bump
         │
         ▼
-git tag v<VERSION>  ──►  stable.yml
+git tag v<VERSION>  ──►  release-tag.yml
                            │  verify tag == VERSION, changelog present, reachable from main
                            │  Release build + tests (iOS, macOS)
                            │  archive ──► export ──► validate_ipa.py ──► SHA256SUMS ──► notarize (macOS)
                            │  release_notes.py ──► GitHub Release
                            ▼
-                    release-verify.yml  ──►  download ──► checksums ──► validate_ipa.py ──► metadata
+                 release-attestation.yml  ──►  download ──► checksums ──► validate_ipa.py ──► metadata
                                                   │
                                                   ▼
-                                   pages.yml regenerates the feeds on the next Docs change
+                                   pages-deploy.yml regenerates the feeds on the next Docs change
 ```
 
 ## Validation Contract

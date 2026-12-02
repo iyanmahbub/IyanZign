@@ -11,7 +11,7 @@ Built from first principles in Swift 6, engineered for longevity, released as fr
 [![License](https://img.shields.io/badge/license-GPL--3.0-18181b?style=flat-square&labelColor=18181b)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-iOS%20%C2%B7%20iPadOS%20%C2%B7%20macOS-18181b?style=flat-square&labelColor=18181b)](Docs/INSTALLATION.md)
 [![Swift](https://img.shields.io/badge/swift-6.0-18181b?style=flat-square&labelColor=18181b)](Docs/ARCHITECTURE.md)
-[![Continuous integration](https://img.shields.io/github/actions/workflow/status/iyanmahbub/IyanZign/ci.yml?style=flat-square&label=build&labelColor=18181b&color=18181b)](https://github.com/iyanmahbub/IyanZign/actions/workflows/ci.yml)
+[![Pull Request](https://img.shields.io/github/actions/workflow/status/iyanmahbub/IyanZign/pull-request.yml?style=flat-square&label=build&labelColor=18181b&color=18181b)](https://github.com/iyanmahbub/IyanZign/actions/workflows/pull-request.yml)
 [![Documentation](https://img.shields.io/badge/docs-online-18181b?style=flat-square&labelColor=18181b)](https://iyanmahbub.github.io/IyanZign/)
 
 [Documentation](https://iyanmahbub.github.io/IyanZign/) · [Releases](https://github.com/iyanmahbub/IyanZign/releases) · [Installation](Docs/INSTALLATION.md) · [Architecture](Docs/ARCHITECTURE.md)
@@ -60,7 +60,9 @@ IyanZign/
 │   ├── releases.json         # Release feed, maintained by Scripts/sync_feeds.py
 │   └── assets/
 │       └── logo.svg          # Brand mark
-├── Scripts/                  # Release tooling (Python 3.11+, standard library only)
+├── Scripts/                  # Repository tooling (Python 3.11+, standard library only)
+│   ├── preflight_check.py    # Every repository policy check, run before every push
+│   ├── rebrand_repo.py       # Rewrites the hosting identity across docs and tooling
 │   ├── release_notes.py      # Conventional commits to Markdown release notes
 │   ├── sync_feeds.py         # GitHub Releases to documentation feeds
 │   └── validate_ipa.py       # Package, identity, signature, and profile validation
@@ -70,20 +72,20 @@ IyanZign/
     ├── ISSUE_TEMPLATE/
     │   ├── bug_report.yml
     │   └── feature_request.yml
-    └── workflows/
-        ├── _reusable-build.yml   # Shared build, test, lint, archive, export, validate
-        ├── ci.yml                # Governance, lint, iOS and macOS builds, tests
-        ├── auto-heal-ci.yml      # Repairs style failures and re-runs flakes once
-        ├── auto-merge-green.yml  # Arms squash auto-merge for labelled pull requests
-        ├── nightly.yml           # Nightly builds with tests and tracking issues
-        ├── stable.yml            # Tag to signed release with notes and checksums
-        ├── release-verify.yml    # Independent verification of published releases
-        ├── pages.yml             # Documentation site deployment
-        ├── core-sync.yml         # Core engine module synchronization and sanitization
-        ├── maintenance.yml       # Labels, invariants, links, and health report
-        ├── cleanup.yml           # Branches, runs, caches, and artifacts pruning
-        ├── pr-labeler.yml        # Type, area, breaking, and size labels
-        └── stale.yml             # Stale issue and pull request management
+    └── workflows/            # Thirteen workflows, each named after its purpose
+        ├── _build-and-package.yml  # Shared build, test, lint, archive, export, validate
+        ├── pull-request.yml        # Preflight, governance, lint, iOS and macOS builds, tests
+        ├── ci-diagnostics.yml      # Repairs style failures and re-runs flakes once
+        ├── ci-automerge.yml        # Arms squash auto-merge for labelled pull requests
+        ├── nightly-snapshot.yml    # Nightly builds with tests and tracking issues
+        ├── release-tag.yml         # Tag to signed release with notes and checksums
+        ├── release-attestation.yml # Independent verification of published releases
+        ├── pages-deploy.yml        # Documentation site deployment
+        ├── core-integration.yml    # Core engine module synchronization and sanitization
+        ├── catalog-sync.yml        # Labels, invariants, links, and health report
+        ├── storage-audit.yml       # Non-destructive audit of releases, tags, runs, artifacts, caches
+        ├── issue-triage.yml        # Type, area, breaking, and size labels
+        └── issue-lifecycle.yml     # Stale issue and pull request management
 ```
 
 ## Building from Source

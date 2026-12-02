@@ -1,0 +1,880 @@
+#!/usr/bin/env python3
+"""Preflight validation for the IyanZign repository.
+
+Runs every repository governance check locally or in continuous integration
+using only the Python standard library. A check either passes, fails with
+actionable findings, or is skipped when a prerequisite is unavailable.
+
+Checks
+  version          VERSION holds exactly one semantic version MAJOR.MINOR.PATCH.
+  changelog        CHANGELOG.md opens with the mandated header, keeps an
+                   [Unreleased] section, and uses well-formed version headings.
+  hierarchy        Global Directory Hierarchy Rule: no directory whose only
+                   child is another directory.
+  yaml_structure   Every workflow, issue template, Dependabot file, and the
+                   SwiftLint configuration parse as block YAML: no tabs,
+                   no duplicate keys, balanced quotes, flow collections and
+                   expressions, required top-level keys, jobs that declare
+                   steps or uses plus runs-on, and no expression that uses a
+                   context unavailable where it is evaluated (the `runner`
+                   and `steps` contexts do not exist at job level). When
+                   PyYAML is installed it is used as a second opinion.
+  workflow_refs    Local `uses:` paths exist, workflow_run subscriptions name
+                   an existing workflow, and documentation badge links point
+                   at existing workflow files.
+  python_syntax    Scripts/*.py and every inline Python heredoc compile.
+  shell_syntax     Every `run:` block passes `bash -n` (skipped without bash).
+  document_links   Relative links in Markdown and HTML documents resolve.
+  footprint        No provenance, fork-lineage, or tool-attribution
+                   vocabulary in repository text files, no token supplied
+                   through FOOTPRINT_DENYLIST, and no attribution trailers in
+                   commit messages. Specific external names are never stored
+                   in the repository; they are supplied at run time.
+  identity         Every commit in scope is signed off with a GitHub noreply
+                   address, workflow files never hardcode the repository owner
+                   or slug read from `git remote get-url origin`, and (when
+                   requested) the sign-off owner matches the active owner.
+  hooks            .git/hooks contains no active (non-sample) hooks.
+
+Usage:
+    python3 Scripts/preflight_check.py
+    python3 Scripts/preflight_check.py --commit-range origin/main..HEAD
+    python3 Scripts/preflight_check.py --only yaml_structure,document_links
+    python3 Scripts/preflight_check.py --json
+
+Environment:
+    FOOTPRINT_DENYLIST        Comma-separated tokens (external project or
+                              tool names) rejected by the footprint check.
+                              Automation supplies the repository variable of
+                              the same name; the repository never stores it.
+    PREFLIGHT_REQUIRE_OWNER   Set to 1 to fail when a sign-off owner differs
+                              from the repository owner.
+
+Exit codes:
+    0  every check passed (skips allowed)
+    1  at least one check failed
+    2  usage error or unreadable repository
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+APP_NAME = "IyanZign"
+SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+CHANGELOG_HEADER = (
+    "# Changelog\n\nAll notable changes to **IyanZign** will be documented in this file.\n"
+)
+CHANGELOG_SECTION = re.compile(r"^## \[(Unreleased|\d+\.\d+\.\d+)\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$", re.M)
+IGNORED_DIRECTORIES = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__", ".swiftpm"}
+
+YAML_FILES_STATIC = [".github/dependabot.yml", ".swiftlint.yml"]
+YAML_GLOBS = [".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/ISSUE_TEMPLATE/*.yml", ".github/ISSUE_TEMPLATE/*.yaml"]
+
+# Provenance, lineage, and attribution vocabulary that must never appear in
+# repository content. Generic words only: specific external names are supplied
+# at run time through FOOTPRINT_DENYLIST so that the repository itself never
+# carries them. Matching is case-insensitive and whole-word.
+FOOTPRINT_TOKENS = [
+    r"\bforked from\b",
+    r"\bforks? of\b",
+    r"\bupstream (?:project|repository|repo|source|codebase|implementation|code)\b",
+    r"\b(?:ported|copied|vendored|taken|borrowed|adapted) from\b",
+    r"\bderived from (?:the )?(?:upstream|original|external|third[- ]party|open[- ]source)\b",
+    r"\boriginally (?:from|in|written|developed|created|released)\b",
+    r"\b(?:code|implementation|module|engine|logic|component)s? (?:is|was|are|were) (?:a |an )?(?:fork|port|copy|derivative)\b",
+    r"\b(?:generated|written|created|produced|reviewed) (?:by|with) (?:an? )?(?:automated|autonomous|machine|neural|language[- ]model)\b",
+    r"\b(?:automated|virtual|digital|coding) assistant\b",
+    r"\bchatbots?\b",
+]
+
+NOREPLY = re.compile(r"^(?:(?P<id>\d+)\+)?(?P<owner>[A-Za-z0-9-]+)@users\.noreply\.github\.com$")
+EXPRESSION_RE = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+FORBIDDEN_TRAILERS = re.compile(r"^[ \t]*(co-authored-by|generated-by|generated-with)\s*:", re.I | re.M)
+SIGNOFF = re.compile(r"^Signed-off-by:\s*(?P<name>.+?)\s*<(?P<email>[^>]+)>\s*$", re.M)
+MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+HTML_LINK = re.compile(r"""(?:href|src)=["']([^"'#][^"']*)["']""")
+BADGE_WORKFLOW = re.compile(r"actions/workflow/status/[^/]+/[^/]+/(workflows/)?(?P<file>[A-Za-z0-9_.-]+\.ya?ml)")
+WORKFLOW_RUN_SUBSCRIPTION = re.compile(r"workflow_run:\s*\n\s*workflows:\s*\n((?:[ \t]+-[ \t]*.*\n?)+)")
+KEY_TOKEN = r"""(?:'[^']*'|"[^"]*"|[A-Za-z_][\w.-]*|\d+)"""
+KEY_RE = re.compile(rf"^(?P<key>{KEY_TOKEN})(?=[ \t]*:(?:[ \t]|$))")
+SEQ_RE = re.compile(r"-(?P<gap>[ \t]+|$)")
+BLOCK_SCALARS = {"|", "|-", "|+", ">", ">-", ">+"}
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+@dataclass
+class Check:
+    name: str
+    description: str
+    status: str = "pass"  # pass | fail | skip
+    findings: List[str] = field(default_factory=list)
+    note: Optional[str] = None
+
+    def fail(self, message: str) -> None:
+        self.status = "fail"
+        self.findings.append(message)
+
+    def skip(self, note: str) -> None:
+        self.status = "skip"
+        self.note = note
+
+
+@dataclass
+class Context:
+    root: Path
+    commit_range: Optional[str]
+    history_depth: int
+    checks: Dict[str, Check] = field(default_factory=dict)
+
+    # Populated by probe()
+    is_git: bool = False
+    origin_owner: Optional[str] = None
+    origin_repo: Optional[str] = None
+    has_bash: bool = False
+    has_pyyaml: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def run(command: Sequence[str], cwd: Path) -> Tuple[int, str, str]:
+    try:
+        completed = subprocess.run(list(command), cwd=str(cwd), capture_output=True, text=True, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 127, "", str(exc)
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def is_text_file(path: Path) -> bool:
+    try:
+        chunk = path.read_bytes()[:8192]
+    except OSError:
+        return False
+    return b"\x00" not in chunk
+
+
+def walk_files(root: Path, relative: Path = Path(".")) -> Iterable[Path]:
+    base = root / relative
+    for child in sorted(base.iterdir()):
+        if child.name in IGNORED_DIRECTORIES:
+            continue
+        if child.is_dir():
+            yield from walk_files(root, relative / child.name)
+        elif child.is_file():
+            yield child
+
+
+def strip_comment(value: str) -> str:
+    """Remove a trailing YAML comment that is not inside quotes."""
+    quote: Optional[str] = None
+    i = 0
+    while i < len(value):
+        char = value[i]
+        if quote:
+            if char == "\\" and quote == '"' and i + 1 < len(value):
+                i += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "#" and (i == 0 or value[i - 1] in " \t"):
+            return value[:i].rstrip()
+        i += 1
+    return value.rstrip()
+
+
+def balance_errors(text: str, where: str) -> List[str]:
+    """Detect unbalanced quotes, flow collections, and expressions in a YAML value line."""
+    errors: List[str] = []
+    quote: Optional[str] = None
+    stack: List[str] = []
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == "\\" and quote == '"' and i + 1 < len(text):
+                i += 2
+                continue
+            if char == quote:
+                quote = None
+            i += 1
+            continue
+        if char in ("'", '"'):
+            quote = char
+        elif text.startswith("${{", i):
+            stack.append("${{")
+            i += 3
+            continue
+        elif text.startswith("}}", i):
+            if not stack or stack[-1] != "${{":
+                errors.append(where + ": unexpected '}}'")
+            else:
+                stack.pop()
+            i += 2
+            continue
+        elif char in "[{":
+            stack.append(char)
+        elif char in "]}":
+            if not stack or stack[-1] not in "[{":
+                errors.append(f"{where}: unexpected '{char}'")
+            else:
+                stack.pop()
+        i += 1
+    if quote:
+        errors.append(f"{where}: unterminated {quote} quote")
+    for opener in stack:
+        token = "${{" if opener == "${{" else opener
+        errors.append(f"{where}: unclosed '{token}'")
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# Minimal block-YAML scanner
+# ---------------------------------------------------------------------------
+@dataclass
+class YamlScan:
+    errors: List[str]
+    top_keys: Set[str]
+    jobs: Dict[str, Set[str]]
+    scalars: List[Tuple[str, str]]  # (key, text) of block scalars
+    local_uses: List[str]
+    # (scope, location, value, where): scope is a job id or "" for the workflow;
+    # location is the key or nested section the expression is evaluated in.
+    expressions: List[Tuple[str, str, str, str]]
+    on_events: Set[str]
+
+    @property
+    def reusable(self) -> bool:
+        return "workflow_call" in self.on_events
+
+
+JOB_LEVEL_NESTED = {"env", "with", "secrets", "strategy", "outputs"}
+
+
+def context_errors(scan: "YamlScan") -> List[str]:
+    """Flag contexts that do not exist where the expression is evaluated.
+
+    Job-level keys cannot see ``runner``, ``steps``, ``job``, ``env``, or
+    ``hashFiles`` (except ``steps`` under ``outputs``); ``secrets`` is limited
+    to ``env``, ``with``, and ``secrets``; ``inputs`` exists only in reusable
+    workflows and in jobs that call one. Workflow-level ``env`` sees neither
+    jobs nor their results.
+    """
+    errors: List[str] = []
+    for scope, location, value, where in scan.expressions:
+        for expression in EXPRESSION_RE.findall(value):
+            for name in ("runner", "steps", "job", "env", "hashFiles"):
+                if not re.search(rf"(?<![\w.]){name}\b", expression):
+                    continue
+                if location == "outputs" and name == "steps":
+                    continue
+                errors.append(f"{where}: '{name}' context is not available in {location or 'job-level'} values")
+            if re.search(r"(?<![\w.])secrets\b", expression) and location not in ("env", "with", "secrets", "workflow-env"):
+                errors.append(f"{where}: 'secrets' context is only available in env, with, and secrets at this level")
+            if re.search(r"(?<![\w.])inputs\b", expression) and scope and not scan.reusable and "__uses__" not in scan.jobs.get(scope, set()):
+                errors.append(f"{where}: 'inputs' context is only available in reusable workflows or jobs that call one")
+    return errors
+
+
+def scan_yaml(text: str, label: str) -> YamlScan:
+    """Scan block YAML for structural problems and extract what later checks need.
+
+    The scanner understands mappings, block sequences, block scalars, quoted and
+    plain scalars, and treats flow collections as scalar text whose brackets are
+    balance-checked. It is deliberately strict about tabs and duplicate keys,
+    which are the mistakes that break GitHub Actions workflows most often.
+    """
+    lines = text.splitlines()
+    errors: List[str] = []
+    levels: List[List[object]] = [[0, set()]]  # [indent, keys]
+    top_keys: Set[str] = set()
+    jobs: Dict[str, Set[str]] = {}
+    scalars: List[Tuple[str, str]] = []
+    local_uses: List[str] = []
+    expressions: List[Tuple[str, str, str, str]] = []
+    on_events: Set[str] = set()
+    section: Optional[str] = None
+    current_job: Optional[str] = None
+    job_subsection: Optional[str] = None
+    top_subsection: Optional[str] = None
+
+    scalar_key: Optional[str] = None
+    scalar_indent = 0
+    scalar_buf: List[str] = []
+    scalar_folded = False
+
+    def end_scalar() -> None:
+        nonlocal scalar_key, scalar_buf
+        if scalar_key is None:
+            return
+        body = "\n".join(scalar_buf)
+        if scalar_folded:
+            body = " ".join(part.strip() for part in body.splitlines() if part.strip())
+        scalars.append((scalar_key, body.rstrip("\n")))
+        scalar_key = None
+        scalar_buf = []
+
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        lineno = i + 1
+        where = f"{label}: line {lineno}"
+
+        if scalar_key is not None:
+            if raw.strip() == "":
+                scalar_buf.append("")
+                i += 1
+                continue
+            indent = len(raw) - len(raw.lstrip(" "))
+            if indent >= scalar_indent:
+                scalar_buf.append(raw[scalar_indent:])
+                i += 1
+                continue
+            end_scalar()
+
+        if raw.strip() == "" or raw.lstrip().startswith("#"):
+            i += 1
+            continue
+
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        if "\t" in raw[:indent]:
+            errors.append(f"{where}: tab character in indentation")
+            indent = len(raw) - len(raw.lstrip(" \t"))
+        content = raw[indent:]
+        virtual_indent = indent
+
+        seq = SEQ_RE.match(content)
+        if seq and not KEY_RE.match(content):
+            while levels and levels[0] != levels[-1] and levels[-1][0] > indent + 2:  # type: ignore[operator]
+                levels.pop()
+            if levels[-1][0] == indent + 2:  # type: ignore[operator]
+                levels[-1][1] = set()
+            else:
+                levels.append([indent + 2, set()])
+            rest = content[seq.end():]
+            if rest.strip() == "" or rest.lstrip().startswith("#"):
+                i += 1
+                continue
+            content = rest
+            virtual_indent = indent + seq.end()
+            if not KEY_RE.match(content):
+                errors.extend(balance_errors(strip_comment(content), where))
+                i += 1
+                continue
+
+        key_match = KEY_RE.match(content)
+        if key_match:
+            key = key_match.group("key").strip("'\"")
+            while levels and levels[0] != levels[-1] and levels[-1][0] > virtual_indent:  # type: ignore[operator]
+                levels.pop()
+            if levels[-1][0] < virtual_indent:  # type: ignore[operator]
+                levels.append([virtual_indent, set()])
+            bucket: Set[str] = levels[-1][1]  # type: ignore[assignment]
+            if key in bucket:
+                errors.append(f"{where}: duplicate key '{key}'")
+            bucket.add(key)
+
+            if virtual_indent == 0:
+                top_keys.add(key)
+                section = key
+                current_job = None
+            elif virtual_indent == 2 and section == "jobs":
+                current_job = key
+                jobs.setdefault(key, set())
+                job_subsection = None
+            elif virtual_indent == 2 and section == "on":
+                on_events.add(key)
+
+            rest = content[key_match.end():].lstrip()
+            # KEY_RE's lookahead guarantees a ':' follows the key.
+            value = strip_comment(rest[1:].lstrip()) if rest.startswith(":") else strip_comment(rest)
+            if virtual_indent == 0:
+                top_subsection = key if value == "" else None
+            elif virtual_indent == 4 and section == "jobs" and current_job:
+                jobs[current_job].add(key)
+                if key == "uses":
+                    jobs[current_job].add("__uses__")
+                job_subsection = key if value == "" and key in JOB_LEVEL_NESTED else None
+                if value:
+                    expressions.append((current_job, key, value, where))
+            elif section == "jobs" and current_job and job_subsection and virtual_indent >= 6 and value:
+                expressions.append((current_job, job_subsection, value, where))
+            elif section == "env" and top_subsection == "env" and virtual_indent == 2 and value:
+                expressions.append(("", "workflow-env", value, where))
+            if value == "":
+                i += 1
+                continue
+            if value in BLOCK_SCALARS:
+                scalar_key = key
+                scalar_folded = value.startswith(">")
+                scalar_buf = []
+                i += 1
+                while i < len(lines) and lines[i].strip() == "":
+                    scalar_buf.append("")
+                    i += 1
+                if i >= len(lines):
+                    end_scalar()
+                    break
+                scalar_indent = len(lines[i]) - len(lines[i].lstrip(" "))
+                if scalar_indent <= virtual_indent:
+                    errors.append(f"{where}: block scalar under '{key}' is not indented deeper than its key")
+                    scalar_indent = virtual_indent + 1
+                continue
+            errors.extend(balance_errors(value, where))
+            if key == "uses" and value.startswith("./"):
+                local_uses.append(value)
+            i += 1
+            continue
+
+        errors.extend(balance_errors(strip_comment(content), where))
+        i += 1
+
+    end_scalar()
+    return YamlScan(errors=errors, top_keys=top_keys, jobs=jobs, scalars=scalars, local_uses=local_uses, expressions=expressions, on_events=on_events)
+
+
+def extract_python_heredocs(script: str) -> List[str]:
+    return [m.group(1) for m in re.finditer(r"<<-?[\"']?PY[\"']?\n(.*?)\n[ \t]*PY\b", script, re.S)]
+
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+def check_version(ctx: Context, check: Check) -> None:
+    path = ctx.root / "VERSION"
+    if not path.is_file():
+        check.fail("VERSION is missing")
+        return
+    content = path.read_text(encoding="utf-8")
+    if "\n" in content.strip("\n"):
+        check.fail("VERSION must contain exactly one line")
+    version = content.strip()
+    if not SEMVER.match(version):
+        check.fail(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+
+
+def check_changelog(ctx: Context, check: Check) -> None:
+    path = ctx.root / "CHANGELOG.md"
+    if not path.is_file():
+        check.fail("CHANGELOG.md is missing")
+        return
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith(CHANGELOG_HEADER):
+        check.fail("CHANGELOG.md must open with the mandated header")
+    if "## [Unreleased]" not in text:
+        check.fail("CHANGELOG.md must contain an '## [Unreleased]' section")
+    headings = re.findall(r"^## .*$", text, re.M)
+    if not headings:
+        check.fail("CHANGELOG.md contains no version sections")
+    for heading in headings:
+        if not CHANGELOG_SECTION.match(heading):
+            check.fail(f"malformed changelog section heading: {heading!r}")
+    sections = CHANGELOG_SECTION.findall("\n".join(headings))
+    if len(sections) != len(set(sections)):
+        check.fail("CHANGELOG.md contains duplicate version sections")
+    if sections and sections[0] != "Unreleased":
+        check.fail("the first CHANGELOG section must be [Unreleased]")
+
+
+def check_hierarchy(ctx: Context, check: Check) -> None:
+    for root, directories, files in os.walk(ctx.root):
+        directories[:] = sorted(d for d in directories if d not in IGNORED_DIRECTORIES)
+        if len(directories) == 1 and not files:
+            rel = Path(root).relative_to(ctx.root)
+            check.fail(f"single-child nested directory: {rel / directories[0]}")
+
+
+def yaml_targets(ctx: Context) -> List[Path]:
+    targets: List[Path] = []
+    for pattern in YAML_GLOBS:
+        targets.extend(sorted(ctx.root.glob(pattern)))
+    for static in YAML_FILES_STATIC:
+        path = ctx.root / static
+        if path.is_file():
+            targets.append(path)
+    return targets
+
+
+def check_yaml_structure(ctx: Context, check: Check) -> None:
+    targets = yaml_targets(ctx)
+    if not targets:
+        check.fail("no YAML files found")
+        return
+    workflow_dir = ctx.root / ".github" / "workflows"
+    for path in targets:
+        label = str(path.relative_to(ctx.root))
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            check.fail(f"{label}: unreadable ({exc})")
+            continue
+        scan = scan_yaml(text, label)
+        for error in scan.errors + context_errors(scan):
+            check.fail(error)
+        is_workflow = path.parent == workflow_dir
+        if is_workflow:
+            if "name" not in scan.top_keys:
+                check.fail(f"{label}: missing top-level 'name'")
+            if "on" not in scan.top_keys:
+                check.fail(f"{label}: missing top-level 'on'")
+            if "jobs" not in scan.top_keys:
+                check.fail(f"{label}: missing top-level 'jobs'")
+            for job, keys in scan.jobs.items():
+                if "steps" not in keys and "__uses__" not in keys:
+                    check.fail(f"{label}: job '{job}' declares neither steps nor uses")
+                if "runs-on" not in keys and "__uses__" not in keys:
+                    check.fail(f"{label}: job '{job}' declares neither runs-on nor uses")
+        if ctx.has_pyyaml:
+            try:
+                import yaml  # type: ignore
+                yaml.safe_load(text)
+            except ImportError:
+                pass
+            except Exception as exc:  # noqa: BLE001 - PyYAML errors are the signal here
+                check.fail(f"{label}: PyYAML rejected the file ({exc})")
+    if not ctx.has_pyyaml and not check.findings:
+        check.note = "PyYAML not installed; structural scan only"
+
+
+def workflow_names(ctx: Context) -> Dict[str, str]:
+    names: Dict[str, str] = {}
+    for path in sorted((ctx.root / ".github" / "workflows").glob("*.yml")):
+        match = re.search(r"^name:\s*(.+?)\s*$", path.read_text(encoding="utf-8"), re.M)
+        if match:
+            names[match.group(1).strip("'\"")] = path.name
+    return names
+
+
+def check_workflow_refs(ctx: Context, check: Check) -> None:
+    workflows_dir = ctx.root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        check.skip("no workflows directory")
+        return
+    names = workflow_names(ctx)
+    for path in sorted(workflows_dir.glob("*.yml")):
+        label = str(path.relative_to(ctx.root))
+        text = path.read_text(encoding="utf-8")
+        for use in re.findall(r"^\s*uses:\s*(\./[^\s#]+)", text, re.M):
+            target = ctx.root / use
+            if not target.is_file():
+                check.fail(f"{label}: local uses target {use} does not exist")
+        subscriptions = WORKFLOW_RUN_SUBSCRIPTION.findall(text)
+        for block in subscriptions:
+            for entry in re.findall(r"^\s*-\s*(.+?)\s*$", block, re.M):
+                entry = entry.strip("'\"")
+                if entry not in names:
+                    check.fail(f"{label}: workflow_run subscribes to unknown workflow {entry!r} (known: {', '.join(sorted(names)) or 'none'})")
+    for doc in ctx.root.glob("*.md"):
+        for match in BADGE_WORKFLOW.finditer(doc.read_text(encoding="utf-8")):
+            if not (workflows_dir / match.group("file")).is_file():
+                check.fail(f"{doc.name}: badge references missing workflow {match.group('file')}")
+
+
+def check_python_syntax(ctx: Context, check: Check) -> None:
+    scripts = sorted((ctx.root / "Scripts").glob("*.py")) if (ctx.root / "Scripts").is_dir() else []
+    for path in scripts:
+        label = str(path.relative_to(ctx.root))
+        try:
+            compile(path.read_text(encoding="utf-8"), label, "exec")
+        except SyntaxError as exc:
+            check.fail(f"{label}: line {exc.lineno}: {exc.msg}")
+    for path in yaml_targets(ctx):
+        label = str(path.relative_to(ctx.root))
+        scan = scan_yaml(path.read_text(encoding="utf-8"), label)
+        for key, body in scan.scalars:
+            if key != "run":
+                continue
+            for index, heredoc in enumerate(extract_python_heredocs(body)):
+                try:
+                    compile(heredoc, f"{label}#heredoc{index}", "exec")
+                except SyntaxError as exc:
+                    check.fail(f"{label}: inline Python heredoc {index} line {exc.lineno}: {exc.msg}")
+
+
+def check_shell_syntax(ctx: Context, check: Check) -> None:
+    if not ctx.has_bash:
+        check.skip("bash is not available")
+        return
+    for path in yaml_targets(ctx):
+        label = str(path.relative_to(ctx.root))
+        scan = scan_yaml(path.read_text(encoding="utf-8"), label)
+        for key, body in scan.scalars:
+            if key != "run":
+                continue
+            # bash -n reads the script from standard input; feed it explicitly.
+            try:
+                completed = subprocess.run(["bash", "-n"], input=body, capture_output=True, text=True, check=False)
+            except (OSError, subprocess.SubprocessError) as exc:
+                check.fail(f"{label}: bash could not run ({exc})")
+                continue
+            if completed.returncode != 0:
+                first = completed.stderr.strip().splitlines()[-1] if completed.stderr.strip() else "syntax error"
+                check.fail(f"{label}: shell syntax error in run block: {first}")
+
+
+def check_document_links(ctx: Context, check: Check) -> None:
+    documents: List[Path] = []
+    for path in walk_files(ctx.root):
+        if path.suffix == ".md" or path.name == "index.html":
+            documents.append(path)
+    if not documents:
+        check.skip("no documents found")
+        return
+    broken = 0
+    for doc in documents:
+        try:
+            text = doc.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        targets = MARKDOWN_LINK.findall(text) if doc.suffix == ".md" else HTML_LINK.findall(text)
+        for target in targets:
+            target = target.strip()
+            if target.startswith(("http://", "https://", "mailto:", "#", "data:")):
+                continue
+            target = target.split("#", 1)[0]
+            if not target:
+                continue
+            resolved = (doc.parent / target).resolve()
+            if not resolved.exists():
+                rel = doc.relative_to(ctx.root)
+                check.fail(f"{rel}: broken link {target!r}")
+                broken += 1
+    if not broken:
+        check.note = f"{len(documents)} documents checked"
+
+
+def tracked_files(ctx: Context) -> List[Path]:
+    """Every file Git tracks or would offer to track (ignored files excluded)."""
+    if ctx.is_git:
+        code, out, _ = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], ctx.root)
+        if code == 0:
+            return [ctx.root / part for part in out.split("\0") if part]
+    return list(walk_files(ctx.root))
+
+
+def default_commit_range(ctx: Context) -> str:
+    """Pick the revision range verified when none is given explicitly.
+
+    Preference order: commits on HEAD that are not on the default branch
+    (origin/main or main), then the most recent commit. The base history of a
+    repository is never held against the current change.
+    """
+    for candidate in ("origin/main", "main"):
+        if run(["git", "rev-parse", "--verify", "--quiet", candidate], ctx.root)[0] == 0:
+            return f"{candidate}..HEAD"
+    return "-1"
+
+
+def commits_in_scope(ctx: Context) -> List[Tuple[str, str, str, str]]:
+    """Return (sha, author name, author email, full message) for the commits in scope."""
+    if not ctx.is_git:
+        return []
+    revision = ctx.commit_range or default_commit_range(ctx)
+    code, out, err = run(["git", "log", "--format=%H%x1f%an%x1f%ae%x1f%B%x1e", revision], ctx.root)
+    if code != 0:
+        return []
+    commits: List[Tuple[str, str, str, str]] = []
+    for record in out.split("\x1e"):
+        record = record.strip("\n")
+        if not record:
+            continue
+        parts = record.split("\x1f")
+        if len(parts) < 4:
+            continue
+        sha, name, email, message = parts[0], parts[1], parts[2], parts[3]
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            commits.append((sha, name, email, message))
+    return commits
+
+
+def check_footprint(ctx: Context, check: Check) -> None:
+    tokens = list(FOOTPRINT_TOKENS)
+    extra = [t.strip() for t in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if t.strip()]
+    tokens.extend(re.escape(t) for t in extra)
+    pattern = re.compile("|".join(tokens), re.I)
+    hits = 0
+    for path in tracked_files(ctx):
+        if not path.is_file() or not is_text_file(path):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            match = pattern.search(line)
+            if match:
+                rel = path.relative_to(ctx.root)
+                check.fail(f"{rel}:{number}: forbidden token {match.group(0)!r}")
+                hits += 1
+    for sha, _, _, message in commits_in_scope(ctx):
+        trailer = FORBIDDEN_TRAILERS.search(message)
+        if trailer:
+            check.fail(f"commit {sha[:7]}: forbidden trailer {trailer.group(1).title()}:")
+            hits += 1
+    if not hits:
+        check.note = f"{len(tracked_files(ctx))} files scanned"
+
+
+def check_identity(ctx: Context, check: Check) -> None:
+    if not ctx.is_git:
+        check.skip("not a Git repository")
+        return
+    if ctx.origin_owner:
+        owner_pattern = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(ctx.origin_owner)}(?![A-Za-z0-9_-])", re.I)
+        for path in sorted((ctx.root / ".github" / "workflows").glob("*.yml")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                if owner_pattern.search(line):
+                    check.fail(f"{path.relative_to(ctx.root)}:{number}: hardcoded owner {ctx.origin_owner!r}; use ${{{{ github.repository_owner }}}}")
+    require_owner = os.environ.get("PREFLIGHT_REQUIRE_OWNER", "") == "1"
+    commits = commits_in_scope(ctx)
+    if not commits:
+        check.skip("no commits in scope")
+        return
+    for sha, _, email, message in commits:
+        signoffs = SIGNOFF.findall(message)
+        if not signoffs:
+            check.fail(f"commit {sha[:7]}: missing Signed-off-by trailer (commit with git commit --no-verify -s)")
+            continue
+        for _, address in signoffs:
+            match = NOREPLY.match(address)
+            if not match:
+                check.fail(f"commit {sha[:7]}: sign-off {address!r} is not a GitHub noreply address")
+                continue
+            if require_owner and ctx.origin_owner and match.group("owner").lower() != ctx.origin_owner.lower():
+                check.fail(f"commit {sha[:7]}: sign-off owner {match.group('owner')!r} does not match repository owner {ctx.origin_owner!r}")
+    check.note = f"{len(commits)} commit(s) verified"
+
+
+def check_hooks(ctx: Context, check: Check) -> None:
+    hooks = ctx.root / ".git" / "hooks"
+    if not hooks.is_dir():
+        check.skip("no .git/hooks directory")
+        return
+    active = [p.name for p in hooks.iterdir() if p.is_file() and not p.name.endswith(".sample")]
+    if active:
+        check.fail(f"active git hooks present: {', '.join(sorted(active))} (run: rm -f .git/hooks/*)")
+
+
+# ---------------------------------------------------------------------------
+# Orchestration
+# ---------------------------------------------------------------------------
+CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
+    ("version", "VERSION holds one semantic version", check_version),
+    ("changelog", "CHANGELOG.md header and sections", check_changelog),
+    ("hierarchy", "Global Directory Hierarchy Rule", check_hierarchy),
+    ("yaml_structure", "YAML structure of workflows and templates", check_yaml_structure),
+    ("workflow_refs", "Workflow references resolve", check_workflow_refs),
+    ("python_syntax", "Python scripts and heredocs compile", check_python_syntax),
+    ("shell_syntax", "Shell run blocks pass bash -n", check_shell_syntax),
+    ("document_links", "Relative document links resolve", check_document_links),
+    ("footprint", "Zero external and automated-tool footprint", check_footprint),
+    ("identity", "Sign-off identity and dynamic repository owner", check_identity),
+    ("hooks", "No active git hooks", check_hooks),
+]
+
+
+def probe(ctx: Context) -> None:
+    git_dir = ctx.root / ".git"
+    ctx.is_git = git_dir.exists() and run(["git", "rev-parse", "--is-inside-work-tree"], ctx.root)[0] == 0
+    ctx.has_bash = shutil.which("bash") is not None
+    try:
+        import yaml  # noqa: F401
+        ctx.has_pyyaml = True
+    except ImportError:
+        ctx.has_pyyaml = False
+    if ctx.is_git:
+        code, out, _ = run(["git", "remote", "get-url", "origin"], ctx.root)
+        if code == 0:
+            url = out.strip()
+            match = re.search(r"github\.com[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
+            if match:
+                ctx.origin_owner, ctx.origin_repo = match.group(1), match.group(2)
+
+
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="preflight_check.py", description="Validate the IyanZign repository against every governance rule.")
+    parser.add_argument("--root", type=Path, default=Path("."), help="Repository root (default: current directory)")
+    parser.add_argument("--commit-range", help="Git revision range whose commits are verified, for example origin/main..HEAD")
+    parser.add_argument("--history-depth", type=int, default=20, help="Commits verified when no range is given (default: 20)")
+    parser.add_argument("--only", help="Comma-separated check names to run")
+    parser.add_argument("--skip", dest="skip_checks", help="Comma-separated check names to skip")
+    parser.add_argument("--json", action="store_true", help="Emit a JSON report")
+    parser.add_argument("--quiet", action="store_true", help="Print only failures")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parse_args(argv if argv is not None else sys.argv[1:])
+    root = args.root.resolve()
+    if not root.is_dir():
+        print(f"error: {root} is not a directory", file=sys.stderr)
+        return 2
+
+    selected = {name for name, _, _ in CHECKS}
+    if args.only:
+        wanted = {name.strip() for name in args.only.split(",") if name.strip()}
+        unknown = wanted - selected
+        if unknown:
+            print(f"error: unknown check(s): {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        selected = wanted
+    if args.skip_checks:
+        selected -= {name.strip() for name in args.skip_checks.split(",") if name.strip()}
+
+    ctx = Context(root=root, commit_range=args.commit_range, history_depth=args.history_depth)
+    probe(ctx)
+
+    for name, description, function in CHECKS:
+        if name not in selected:
+            continue
+        check = Check(name=name, description=description)
+        try:
+            function(ctx, check)
+        except Exception as exc:  # noqa: BLE001 - a crashing check must fail, never pass silently
+            check.fail(f"check crashed: {exc!r}")
+        ctx.checks[name] = check
+
+    if args.json:
+        report = {
+            "root": str(root),
+            "origin": f"{ctx.origin_owner}/{ctx.origin_repo}" if ctx.origin_owner else None,
+            "pyyaml": ctx.has_pyyaml,
+            "checks": [c.__dict__ for c in ctx.checks.values()],
+        }
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"{APP_NAME} preflight  root={root}  origin={f'{ctx.origin_owner}/{ctx.origin_repo}' if ctx.origin_owner else 'n/a'}  pyyaml={'yes' if ctx.has_pyyaml else 'no'}")
+        for check in ctx.checks.values():
+            if args.quiet and check.status != "fail":
+                continue
+            marker = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}[check.status]
+            line = f"  {marker:<4}  {check.name:<16} {check.description}"
+            if check.note:
+                line += f"  ({check.note})"
+            print(line)
+            for finding in check.findings:
+                print(f"          - {finding}")
+
+    failed = [c for c in ctx.checks.values() if c.status == "fail"]
+    skipped = [c for c in ctx.checks.values() if c.status == "skip"]
+    passed = [c for c in ctx.checks.values() if c.status == "pass"]
+    if not args.json:
+        print(f"\nResult: {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

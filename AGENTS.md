@@ -23,17 +23,51 @@ this one wins.
 
 1. Before every commit run `rm -f .git/hooks/*`. The hooks directory must stay
    empty so that no process can ever append a trailer to a commit message.
-2. Commit exclusively with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
+2. Before every commit read `git remote get-url origin` and configure the
+   identity to match the active owner of that remote, so that the sign-off
+   always carries the owner the repository is actually hosted under:
+
+   ```sh
+   owner="$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$##')"
+   owner_id="$(gh api "users/$owner" --jq .id 2>/dev/null)"
+   git config user.name "Iyan Mahbub"
+   if [ -n "$owner_id" ]; then
+     git config user.email "${owner_id}+${owner}@users.noreply.github.com"
+   else
+     git config user.email "${owner}@users.noreply.github.com"
+   fi
+   ```
+
+   Never hardcode a different owner; the remote is the single source of truth.
+3. Before every push run `python3 Scripts/preflight_check.py` (or
+   `make preflight`) and fix every finding until it exits `0`. A push with a
+   failing preflight is prohibited.
+4. Commit exclusively with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
    The sign-off produced by `-s` is the only trailer ever permitted.
-3. Never add co-author, generated-by, tool-attribution, or any other trailer.
+5. Never add co-author, generated-by, tool-attribution, or any other trailer.
    If one appears, rewrite the commit before pushing.
-4. Conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
+6. Conventional commit types: `feat`, `fix`, `perf`, `refactor`, `docs`,
    `test`, `ci`, `build`, `chore`. A breaking change appends `!` to the type
    and a `BREAKING CHANGE:` footer explaining the migration.
-5. Keep history linear. Rebase onto `main` before opening a pull request and
+7. Keep history linear. Rebase onto `main` before opening a pull request and
    squash-merge once approved.
-6. Commit messages, code comments, and documentation are written in strict,
+8. Commit messages, code comments, and documentation are written in strict,
    idiomatic English.
+
+## 2a. Repository Identity Rule
+
+- The hosting identity (owner, repository slug, Pages site, noreply address)
+  is derived, never hardcoded. Every workflow under `.github/workflows/` uses
+  `${{ github.repository_owner }}`, `${{ github.repository_owner_id }}`,
+  `${{ github.repository }}`, and `${{ github.server_url }}`; every script and
+  `Makefile` variable reads `git remote get-url origin`.
+- Documentation may carry literal URLs. When the owner or the repository name
+  changes, run `python3 Scripts/rebrand_repo.py --owner NEW_OWNER --repo
+  NEW_REPO --owner-id OWNER_ID` (or `make rebrand NEW_OWNER=... NEW_REPO=...`)
+  to rewrite every URL, badge, slug, and noreply address in one pass, then
+  run the preflight.
+- `Scripts/preflight_check.py` fails when a workflow hardcodes an owner or
+  when a sign-off does not match the origin owner.
 
 ## 3. Global Directory Hierarchy Rule
 
@@ -96,18 +130,30 @@ When integrating a core engine from an external source:
 
 - Work on a feature branch, never directly on `main`.
 - Fill in every section of the pull request template.
-- Required checks: governance, lint, iOS build, macOS build, tests.
+- The `pull-request.yml` workflow (Pull Request) runs the preflight suite,
+  governance, lint, iOS build, macOS build, and tests; its status badge is the
+  repository health indicator in `README.md`.
+- Required checks: preflight, governance, lint, iOS build, macOS build, tests.
 - Applying the `auto-merge` label enables automatic squash-merge once every
-  required check is green.
+  required check is green (`ci-automerge.yml`).
+- The thirteen workflows are named after their purpose: `_build-and-package`,
+  `pull-request`, `ci-diagnostics`, `ci-automerge`, `nightly-snapshot`,
+  `release-tag`, `release-attestation`, `pages-deploy`, `core-integration`,
+  `catalog-sync`, `storage-audit`, `issue-triage`, and `issue-lifecycle`.
+  Never delete a workflow; rename it and update every `uses:`, `workflow_run`,
+  badge, and document reference in the same change.
+- `storage-audit.yml` runs in strict Non-Destructive Audit Mode: it reports
+  on releases, tags, workflow runs, branches, artifacts, and caches and never
+  deletes any of them.
 
 ## 9. Releases
 
 - `VERSION` holds the semantic version `MAJOR.MINOR.PATCH` and is the single
   source of truth for every build.
-- Pushing the tag `v<VERSION>` runs `stable.yml`: archive, export,
+- Pushing the tag `v<VERSION>` runs `release-tag.yml`: archive, export,
   `Scripts/validate_ipa.py`, `SHA256SUMS`, generated release notes, and the
   GitHub Release.
-- `release-verify.yml` independently re-validates every published release.
+- `release-attestation.yml` independently re-validates every published release.
 - `CHANGELOG.md` gains a `## [<VERSION>]` section before the tag is pushed.
 
 ## 10. Security

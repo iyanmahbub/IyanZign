@@ -1,5 +1,4 @@
-name: Stale issue management
-
+name: Issue Lifecycle
 # Keeps the issue tracker actionable: conversations without activity are
 # marked stale, then closed after a grace period. Anything labelled pinned,
 # security, or keep-open is exempt, and any new activity removes the stale

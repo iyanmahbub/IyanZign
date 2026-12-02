@@ -1,5 +1,4 @@
-name: Release verification
-
+name: Release Attestation
 # Independently re-validates every published release by downloading the assets
 # exactly as a user would, verifying checksums, running the package validator,
 # and confirming the release metadata. A failure opens a tracking issue so a
@@ -21,7 +20,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: release-verify-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-attestation-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:

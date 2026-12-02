@@ -1,5 +1,4 @@
-name: Nightly
-
+name: Nightly Snapshot
 # Builds both platforms every night with tests enabled so integration problems
 # surface within a day instead of at release time. Products are kept for two
 # weeks for anyone who wants to try the bleeding edge.
@@ -20,7 +19,7 @@ concurrency:
 jobs:
   nightly-ios:
     name: Nightly iOS and iPadOS
-    uses: ./.github/workflows/_reusable-build.yml
+    uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
       configuration: Debug
@@ -31,7 +30,7 @@ jobs:
 
   nightly-macos:
     name: Nightly macOS
-    uses: ./.github/workflows/_reusable-build.yml
+    uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: macOS
       configuration: Debug

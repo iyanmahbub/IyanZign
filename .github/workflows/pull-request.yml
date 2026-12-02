@@ -1,9 +1,8 @@
-name: Continuous Integration
-
+name: Pull Request
 # Runs on every push to main and every pull request targeting main. It is the
 # single workflow other automation keys off: its name must remain exactly
-# "Continuous Integration" because the auto-merge and auto-heal workflows
-# subscribe to it by name.
+# "Pull Request" because the CI Automerge and CI Diagnostics workflows
+# subscribe to it by name through workflow_run.
 
 on:
   push:
@@ -148,10 +147,26 @@ jobs:
           fi
           echo "No active git hooks present."
 
+      - name: Run the preflight suite
+        shell: bash
+        env:
+          FOOTPRINT_DENYLIST: ${{ vars.FOOTPRINT_DENYLIST }}
+          PREFLIGHT_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+          # Sign-offs must carry the owner the repository is hosted under; fork
+          # pull requests keep their own owner and are exempt from that rule.
+          PREFLIGHT_REQUIRE_OWNER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          arguments=()
+          if [[ -n "$PREFLIGHT_COMMIT_RANGE" ]] && git rev-parse --verify --quiet "${PREFLIGHT_COMMIT_RANGE%%..*}^{commit}" >/dev/null; then
+            arguments+=(--commit-range "$PREFLIGHT_COMMIT_RANGE")
+          fi
+          python3 Scripts/preflight_check.py ${arguments[@]+"${arguments[@]}"}
+
   build-ios:
     name: iOS and iPadOS
     needs: governance
-    uses: ./.github/workflows/_reusable-build.yml
+    uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
       configuration: Debug
@@ -161,7 +176,7 @@ jobs:
   build-macos:
     name: macOS
     needs: governance
-    uses: ./.github/workflows/_reusable-build.yml
+    uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: macOS
       configuration: Debug
