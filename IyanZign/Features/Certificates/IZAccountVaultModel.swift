@@ -51,8 +51,8 @@ struct IZAppleAccountSlot: Identifiable, Codable, Sendable, Equatable {
 @MainActor
 @Observable
 final class IZAccountVaultModel {
-    static let capacity = 5
-    static let weeklyQuota = 10
+    nonisolated static let capacity = 5
+    nonisolated static let weeklyQuota = 10
     private static let storageKey = "IZAppleAccountSlots"
     private static let activeKey = "IZAppleAccountActiveSlot"
     private static let keychainService = "com.iyanzign.accounts"
