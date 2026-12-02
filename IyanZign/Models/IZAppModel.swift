@@ -28,8 +28,6 @@ final class IZAppModel {
     var applications: [IZVirtualApp] = []
     /// Human-readable stage of the last just-in-time attempt.
     var jitStatus = "Not requested."
-    /// Signing identity label loaded from the vault, when one is available.
-    var signingIdentity: String?
 
     private let runtime: IZVirtualRuntime
     private let tunnel: IZLoopbackTunnel

@@ -14,6 +14,10 @@ struct IZSettingsHubView: View {
     private var model
     @Environment(IZCatalogModel.self)
     private var catalog
+    @Environment(IZCredentialModel.self)
+    private var credentials
+    @Environment(IZTabPreferences.self)
+    private var preferences
 
     var body: some View {
         Form {
@@ -44,6 +48,25 @@ struct IZSettingsHubView: View {
                     LabeledContent("Updated", value: updated.formatted(date: .abbreviated, time: .shortened))
                 }
             }
+            Section("Appearance") {
+                NavigationLink {
+                    IZTabCustomizationView()
+                } label: {
+                    Label("Tabs", systemImage: "rectangle.stack")
+                }
+                LabeledContent("Visible tabs", value: "\(preferences.visibleRoutes.count) of \(IZRoute.tabs.count)")
+            }
+            Section("Signing") {
+                NavigationLink {
+                    IZCertificatesView()
+                } label: {
+                    Label("Certificate pass", systemImage: "checkmark.seal")
+                }
+                LabeledContent(
+                    "Certificate",
+                    value: credentials.certificate?.statusLabel ?? "None stored"
+                )
+            }
             Section("About") {
                 NavigationLink {
                     IZSettingsView(route: .settings)
@@ -66,5 +89,7 @@ struct IZSettingsHubView: View {
         IZSettingsHubView()
             .environment(IZAppModel())
             .environment(IZCatalogModel())
+            .environment(IZCredentialModel())
+            .environment(IZTabPreferences())
     }
 }

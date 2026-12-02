@@ -3,7 +3,8 @@
 //  IyanZignUITests
 //
 //  Launch and tab smoke suite. It proves the application starts, that the
-//  catalog is the initial destination, and that every tab is reachable.
+//  catalog is the initial destination, that every default tab is reachable, and
+//  that the tab bar can be customized from Settings.
 //
 
 import XCTest
@@ -26,12 +27,12 @@ final class IZLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testEveryTabIsReachable() {
+    func testEveryDefaultTabIsReachable() {
         let app = XCUIApplication()
         app.launch()
         let tabs = app.tabBars.buttons
         XCTAssertTrue(tabs["Discover"].waitForExistence(timeout: 60), "the tab bar must exist")
-        for title in ["Sources", "Library", "Settings"] {
+        for title in ["Sources", "Library", "Certificates", "Settings"] {
             let button = tabs[title]
             XCTAssertTrue(button.exists, "the \(title) tab must exist")
             button.tap()
@@ -39,6 +40,38 @@ final class IZLaunchUITests: XCTestCase {
                 app.navigationBars[title].waitForExistence(timeout: 20),
                 "tapping \(title) must open its screen"
             )
+        }
+    }
+
+    @MainActor
+    func testCertificatesScreenOffersImport() {
+        let app = XCUIApplication()
+        app.launch()
+        let certificatesTab = app.tabBars.buttons["Certificates"]
+        XCTAssertTrue(certificatesTab.waitForExistence(timeout: 60), "the tab bar must exist")
+        certificatesTab.tap()
+        XCTAssertTrue(
+            app.buttons["Import PKCS #12 archive"].waitForExistence(timeout: 20),
+            "the certificate pass must offer an import"
+        )
+    }
+
+    @MainActor
+    func testTabCustomizationListsEveryDestination() {
+        let app = XCUIApplication()
+        app.launch()
+        let settingsTab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 60), "the tab bar must exist")
+        settingsTab.tap()
+        let tabsRow = app.buttons["Tabs"]
+        XCTAssertTrue(tabsRow.waitForExistence(timeout: 20), "settings must offer tab customization")
+        tabsRow.tap()
+        XCTAssertTrue(
+            app.navigationBars["Tabs"].waitForExistence(timeout: 20),
+            "the customization screen must open"
+        )
+        for title in ["Discover", "Sources", "Library", "Certificates", "Settings"] {
+            XCTAssertTrue(app.staticTexts[title].exists, "\(title) must be listed")
         }
     }
 

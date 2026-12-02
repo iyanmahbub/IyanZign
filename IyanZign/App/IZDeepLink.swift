@@ -16,12 +16,18 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
     case discover
     case sources
     case library
+    case certificates
     case device
     case backup
     case settings
 
-    /// Destinations shown in the tab bar, in order.
-    public static let tabs: [IZRoute] = [.discover, .sources, .library, .settings]
+    /// Destinations the user can place in the tab bar, in their default order.
+    public static let tabs: [IZRoute] = [.discover, .sources, .library, .certificates, .settings]
+
+    /// Whether the tab bar may host this destination.
+    public var isTab: Bool {
+        Self.tabs.contains(self)
+    }
 
     /// Identifier used by selection bindings and by the tab bar.
     public var id: String {
@@ -34,6 +40,7 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
         case .discover: return "Discover"
         case .sources: return "Sources"
         case .library: return "Library"
+        case .certificates: return "Certificates"
         case .device: return "Device"
         case .backup: return "Backup"
         case .settings: return "Settings"
@@ -46,6 +53,7 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
         case .discover: return "sparkle.magnifyingglass"
         case .sources: return "square.stack.3d.down.right"
         case .library: return "square.stack.3d.up"
+        case .certificates: return "checkmark.seal"
         case .device: return "cable.connector"
         case .backup: return "lock.doc"
         case .settings: return "gearshape"
@@ -96,6 +104,9 @@ public struct IZDeepLink: Sendable, Equatable {
             payloadURL = queryURL("url")
         case "device", "tunnel", "jit":
             route = .device
+            payloadURL = nil
+        case "certificates", "cert", "identity", "signing":
+            route = .certificates
             payloadURL = nil
         case "backup", "izbackup":
             route = .backup

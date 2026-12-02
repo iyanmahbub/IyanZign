@@ -13,6 +13,8 @@ struct IZSettingsView: View {
     let route: IZRoute
     @Environment(IZAppModel.self)
     private var model
+    @Environment(IZCredentialModel.self)
+    private var credentials
     @State private var password = ""
 
     var body: some View {
@@ -74,7 +76,7 @@ struct IZSettingsView: View {
             LabeledContent("Bundle identifier", value: "com.iyanzign.app")
             LabeledContent("URL scheme", value: "iyanzign://")
             LabeledContent("Shared container", value: IZAppPaths.sharesContainer ? "Available" : "Local only")
-            LabeledContent("Identity", value: model.signingIdentity ?? "Not loaded")
+            LabeledContent("Identity", value: credentials.certificate?.commonName ?? "Not loaded")
         }
     }
 
@@ -91,5 +93,6 @@ struct IZSettingsView: View {
     NavigationStack {
         IZSettingsView(route: .device)
             .environment(IZAppModel())
+            .environment(IZCredentialModel())
     }
 }

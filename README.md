@@ -66,7 +66,7 @@ IyanZign/
 │       └── logo.svg          # Brand mark
 ├── IyanZign/                 # Application target
 │   ├── App/                  # Scene entry point, tab shell, deep-link routing
-│   ├── Features/             # Discover, Sources, Library, and Settings screens
+│   ├── Features/             # Discover, Sources, Library, Certificates, Settings
 │   ├── Models/               # Observable catalog and runtime state
 │   ├── Services/             # Feed reader, downloader, engine adapters
 │   └── Resources/            # Asset catalog and the starter source list

@@ -22,6 +22,9 @@ agent-facing standards in `AGENTS.md`.
 6. **Credentials stay on the device.** Signing identities, passwords, and
    provisioning profiles are processed in the browser and on the installation
    host. No server component exists to receive them.
+7. **Zero origin hints.** The repository links to no other project, clones no
+   other repository, and credits no tool for its content. The rule is enforced
+   by the `origin_hints` preflight check, which exempts only the license text.
 
 ## Product Identifiers
 
@@ -110,7 +113,7 @@ access to application internals, no server component, and no stored secret.
 | Path               | Contents                                                                  |
 | ------------------ | ------------------------------------------------------------------------- |
 | `project.yml`      | XcodeGen specification for every target; the project file is generated from it |
-| `IyanZign/`        | Application target: `App/`, `Features/` (Discover, Sources, Library, Settings), `Models/`, `Services/`, `Resources/` |
+| `IyanZign/`        | Application target: `App/`, `Features/` (Discover, Sources, Library, Certificates, Settings), `Models/`, `Services/`, `Resources/` |
 | `IyanZignCore/`    | Engine framework: `CoreModule.swift`, `CoreBridge.h`, and the seven modules |
 | `IyanZignShared/`  | App Group contract: `AppGroupStore.swift` and `SharedModels.swift`         |
 | `Extensions/`      | `IyanZignWidget/`, `IyanZignIntents/`, `IyanZignTunnel/`, `IyanZignShare/` |

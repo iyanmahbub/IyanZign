@@ -12,12 +12,16 @@ import SwiftUI
 struct IyanZignApp: App {
     @State private var model = IZAppModel()
     @State private var catalog = IZCatalogModel()
+    @State private var credentials = IZCredentialModel()
+    @State private var preferences = IZTabPreferences()
 
     var body: some Scene {
         WindowGroup {
             RootTabView()
                 .environment(model)
                 .environment(catalog)
+                .environment(credentials)
+                .environment(preferences)
                 .onOpenURL { url in
                     model.open(url)
                     Task {

@@ -2,10 +2,9 @@
 //  RootTabView.swift
 //  IyanZign
 //
-//  Root scene. A tab view where the tabs are the four catalog destinations, and
-//  a split view on the platforms that have room for a sidebar. Both read the
-//  same routes and the same models, so a link, a tab, and a sidebar row select
-//  the very same screen.
+//  Root scene. The bar renders whichever destinations the user kept and in the
+//  order they chose; the split view on the platforms with room for a sidebar uses
+//  the same list. A link, a tab, and a sidebar row select the same screen.
 //
 
 import SwiftUI
@@ -15,6 +14,10 @@ struct RootTabView: View {
     private var model
     @Environment(IZCatalogModel.self)
     private var catalog
+    @Environment(IZCredentialModel.self)
+    private var credentials
+    @Environment(IZTabPreferences.self)
+    private var preferences
 
     private var routeSelection: Binding<IZRoute> {
         Binding(
@@ -39,7 +42,7 @@ struct RootTabView: View {
     var body: some View {
         #if os(macOS)
         NavigationSplitView {
-            List(IZRoute.tabs, id: \.self, selection: sidebarSelection) { route in
+            List(preferences.visibleRoutes, id: \.self, selection: sidebarSelection) { route in
                 Label(route.title, systemImage: route.symbolName)
             }
             .navigationTitle("IyanZign")
@@ -50,7 +53,7 @@ struct RootTabView: View {
         }
         #else
         TabView(selection: routeSelection) {
-            ForEach(IZRoute.tabs) { route in
+            ForEach(preferences.visibleRoutes) { route in
                 NavigationStack {
                     destination(for: route)
                 }
@@ -61,6 +64,11 @@ struct RootTabView: View {
             }
         }
         #endif
+        .onChange(of: preferences.visibleRoutes) { _, routes in
+            if !routes.contains(model.route), let first = routes.first {
+                model.route = first
+            }
+        }
     }
 
     @ViewBuilder
@@ -72,6 +80,8 @@ struct RootTabView: View {
             IZSourcesView()
         case .library:
             IZLibraryView()
+        case .certificates:
+            IZCertificatesView()
         case .settings:
             IZSettingsHubView()
         case .device:
@@ -86,4 +96,6 @@ struct RootTabView: View {
     RootTabView()
         .environment(IZAppModel())
         .environment(IZCatalogModel())
+        .environment(IZCredentialModel())
+        .environment(IZTabPreferences())
 }

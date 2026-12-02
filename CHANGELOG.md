@@ -3,6 +3,9 @@
 All notable changes to **IyanZign** will be documented in this file.
 
 ## [Unreleased]
+- Made the tab bar five customizable destinations — Discover, Sources, Library, Certificates, and Settings — with persisted order, per-tab visibility, and a floor of two tabs.
+- Added the Certificates pass: import a PKCS #12 archive or a provisioning profile, read the facts with the engine, and keep the material in the keychain.
+- Added the Zero-Origin-Hint preflight check, which rejects links to another repository, clone instructions for one, and tool attribution.
 - Restructured the repository to the target-symmetric layout: `IyanZign/` for the application, `IyanZignCore/` for the engine, `IyanZignShared/` for the App Group contract, and one directory per extension.
 - Integrated the native core engine into `IyanZignCore`: wireless pairing and installation, developer portal client, anisette v3 with live failover, App ID quota recycling, Mach-O signing with CMS and OCSP, permanent CoreTrust export, and `.dylib`/`.deb` injection.
 - Added the virtual runtime for side-by-side installations with isolated containers, defaults, and Keychain groups, plus the loopback packet tunnel and the developer image healer that enables just-in-time compilation in one tap.

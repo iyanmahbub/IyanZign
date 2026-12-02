@@ -141,6 +141,9 @@ When integrating a core engine from an external source:
 - Strict, idiomatic English only.
 - Zero external project names apart from the Apple platforms, language, and
   toolchain this product targets.
+- Zero origin hints: no link to another repository, no clone instruction for
+  one, and no tool credited for the content; `origin_hints` in
+  `Scripts/preflight_check.py` enforces it.
 - Zero upstream fork mentions: never reference the origin, lineage, or
   provenance of integrated code.
 - Zero automated-tool attribution in commits, comments, documentation, or

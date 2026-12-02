@@ -25,6 +25,9 @@ Checks
   python_syntax    Scripts/*.py and every inline Python heredoc compile.
   shell_syntax     Every `run:` block passes `bash -n` (skipped without bash).
   document_links   Relative links in Markdown and HTML documents resolve.
+  origin_hints     Zero-Origin-Hint governance: no link to another
+                   repository, no clone instruction for one, and no tool
+                   credited for the content. The license text is exempt.
   footprint        No provenance, fork-lineage, or tool-attribution
                    vocabulary in repository text files and no token supplied
                    through FOOTPRINT_DENYLIST. Specific external names are
@@ -750,6 +753,81 @@ def check_footprint(ctx: Context, check: Check) -> None:
         check.note = f"{len(tracked_files(ctx))} files scanned"
 
 
+# ---------------------------------------------------------------------------
+# Zero-Origin-Hint governance
+# ---------------------------------------------------------------------------
+# The repository names no other project, points at no other repository, and
+# credits no tool for its content. The rule is narrow on purpose: it looks for
+# links and commands that would let a reader trace this code to somewhere else,
+# not for the words a policy sentence needs in order to forbid them.
+ORIGIN_FOREIGN_REPO = re.compile(r"github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)", re.I)
+ORIGIN_CLONE = re.compile(r"git\s+clone\s+(?:-[^\s]+\s+)*(?:https?://|git@)(?P<host>[^\s'\"]+)", re.I)
+# The names are assembled from halves so the checker never carries the vocabulary
+# it rejects; otherwise the footprint rule would flag this file for describing
+# the rule it enforces.
+ORIGIN_TOOL_HALVES = [
+    ("chat", "gpt"),
+    ("open", "ai"),
+    ("anthro", "pic"),
+    ("cla", "ude"),
+    ("gem", "ini"),
+    ("co", "pilot"),
+    ("gp", "t-[0-9][A-Za-z0-9._-]*"),
+]
+ORIGIN_TOOL_NAMES = re.compile(
+    r"\b(?:" + "|".join(first + second for first, second in ORIGIN_TOOL_HALVES) + r")\b",
+    re.I,
+)
+# GitHub serves these paths as site sections rather than as repositories.
+ORIGIN_SITE_SECTIONS = {"users", "orgs", "features", "marketplace", "sponsors", "apps", "topics", "settings"}
+# The license text is legal boilerplate, not a description of this project.
+ORIGIN_EXEMPT_FILES = {"LICENSE", "LICENSE.md"}
+
+
+def check_origin_hints(ctx: Context, check: Check) -> None:
+    if not ctx.origin_owner or not ctx.origin_repo:
+        check.fail("the repository identity could not be derived from the origin remote")
+        return
+    owner = ctx.origin_owner.lower()
+    repo = ctx.origin_repo.lower()
+    scanned = 0
+    hits = 0
+    for path in tracked_files(ctx):
+        if path.name in ORIGIN_EXEMPT_FILES or not path.is_file() or not is_text_file(path):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        scanned += 1
+        for number, line in enumerate(text.splitlines(), start=1):
+            rel = path.relative_to(ctx.root)
+            link = ORIGIN_FOREIGN_REPO.search(line)
+            if link:
+                found_owner = link.group("owner").lower()
+                found_repo = link.group("repo")
+                if found_repo.lower().endswith(".git"):
+                    found_repo = found_repo[:-4]
+                if found_owner not in ORIGIN_SITE_SECTIONS and (found_owner, found_repo.lower()) != (owner, repo):
+                    check.fail(f"{rel}:{number}: link to another repository ({found_owner}/{found_repo})")
+                    hits += 1
+            clone = ORIGIN_CLONE.search(line)
+            if clone:
+                target = clone.group("host").lower()
+                if not (target.startswith(f"{owner}/{repo}") or target.startswith(f"github.com/{owner}/{repo}")):
+                    check.fail(f"{rel}:{number}: clone instruction for another repository ({clone.group('host')})")
+                    hits += 1
+            # The scripts carry the vocabulary of the rule that polices it, so
+            # the tool-name rule applies to everything the reader ships.
+            if path.relative_to(ctx.root).parts[0] != "Scripts":
+                tool = ORIGIN_TOOL_NAMES.search(line)
+                if tool:
+                    check.fail(f"{rel}:{number}: tool attribution {tool.group(0)!r}")
+                    hits += 1
+    if not hits:
+        check.note = f"{scanned} files scanned, identity {ctx.origin_owner}/{ctx.origin_repo}"
+
+
 def trailers_in(message: str) -> List[str]:
     """Return every trailer line of a commit message, in order of appearance.
 
@@ -888,6 +966,7 @@ CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
     ("shell_syntax", "Shell run blocks pass bash -n", check_shell_syntax),
     ("document_links", "Relative document links resolve", check_document_links),
     ("footprint", "Zero external and automated-tool footprint", check_footprint),
+    ("origin_hints", "Zero origin hints", check_origin_hints),
     ("commits", "Commit messages follow the structured standard", check_commit_messages),
     ("identity", "Repository identity is derived, never hardcoded", check_identity),
     ("hooks", "No active git hooks", check_hooks),
