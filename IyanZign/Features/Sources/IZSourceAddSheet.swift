@@ -11,7 +11,8 @@ import SwiftUI
 struct IZSourceAddSheet: View {
     @Environment(IZCatalogModel.self)
     private var catalog
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     @State private var address = ""
     @State private var isWorking = false

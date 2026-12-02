@@ -17,7 +17,8 @@ import AppKit
 struct IZSourceExportSheet: View {
     let document: Data
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     private var text: String {
         String(data: document, encoding: .utf8) ?? "{}"

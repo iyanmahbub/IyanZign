@@ -181,9 +181,8 @@ final class IZCatalogModel {
         let addresses = Self.addresses(in: data)
         var added = 0
         for address in addresses {
-            if await addSource(address) {
-                added += 1
-            }
+            let inserted = await addSource(address)
+            added += inserted ? 1 : 0
         }
         return added
     }
