@@ -98,7 +98,10 @@ permissions:
 jobs:
   build:
     name: Build ${{ inputs.platform }} (${{ inputs.configuration }})
-    runs-on: macos-15
+    # Intel macOS runners are a separate pool from the arm64 images that are
+    # capacity constrained; they build arm64 device binaries identically. The
+    # MACOS_RUNNER repository variable overrides the label without a code change.
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       BUNDLE_ID: com.iyanzign.app
