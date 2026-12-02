@@ -15,6 +15,13 @@ Icon?
 # ---------------------------------------------------------------------------
 # Xcode and Apple toolchain
 # ---------------------------------------------------------------------------
+# The project file is generated from project.yml by `make project`; the
+# property lists below are produced by XcodeGen for the app and extensions.
+*.xcodeproj/
+*.xcworkspace/
+Resources/IyanZignInfo.plist
+Resources/IyanZignWidgetInfo.plist
+Resources/IyanZignIntentsInfo.plist
 build/
 BuildProducts/
 DerivedData/

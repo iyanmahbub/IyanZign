@@ -37,21 +37,42 @@ agent-facing standards in `AGENTS.md`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│  IyanZign/   Application layer                                            │
-│  SwiftUI scenes, navigation, feature modules, view models (@MainActor)    │
+│  Sources/App       Application layer                                      │
+│  SwiftUI scenes, navigation, one observable state object (@MainActor)     │
 ├──────────────────────────────────────────────────────────────────────────┤
-│  Core/       Core engine modules                                          │
-│  Integrated engines with native layout preserved; identifiers sanitized   │
-│  into IyanZign; every module boundary exposed as a Swift package target   │
+│  Extensions/       Widget and App Intents targets                         │
+│  Read the App Group container and call the same core API as the app        │
 ├──────────────────────────────────────────────────────────────────────────┤
-│  Platform    Swift 6 runtime                                              │
+│  Core/             IyanZignCore framework                                 │
+│  Support, Network, Signer, Runtime, Tunnel, JIT, and Backup modules; the   │
+│  framework is the only place a binary format or a device socket is touched │
+├──────────────────────────────────────────────────────────────────────────┤
+│  Platform          Swift 6 runtime                                        │
 │  Actors, structured concurrency, App Group container, URL routing         │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Dependencies point downward only. The application layer depends on `Core/`;
-`Core/` never imports application types. Platform services are reached through
-small protocols so that every layer can be tested in isolation.
+Dependencies point downward only. The application layer depends on
+`IyanZignCore`; the framework never imports application types. Platform services
+are reached through small protocols so that every layer can be tested in
+isolation, and the tunnel, healer, and image mounter are injected rather than
+constructed inside the views.
+
+### Core Engine Modules
+
+| Module      | Responsibility                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `Support/`  | Failure type and codes, diagnostics, bounds-checked big-endian reader/writer, DER, digests, HTTP, sockets, Keychain helpers |
+| `Network/`  | Pairing records, mux and lockdown clients, file service, installation proxy, anisette client with multi-server failover, developer portal client, App ID quota ledger |
+| `Signer/`   | Mach-O parsing and rewriting, CodeDirectory construction, X.509 and PKCS#12 identities, CMS detached signatures, provisioning profiles, OCSP, ZIP archives, library injection, and the signing engine |
+| `Runtime/`  | Virtual installations: bundle identity rewriting, per-application containers, isolated defaults and Keychain groups, dynamic payload loading |
+| `Tunnel/`   | Loopback packet tunnel: configuration, network settings, TCP relay, checksums, and the Network Extension provider |
+| `JIT/`      | Developer disk image and cryptex mounting, debug server session, and the healer that sequences them |
+| `Backup/`   | AES-GCM sealed `.izbackup` archives for certificates, credentials, feeds, and containers                  |
+
+Every module throws `IZError` with a stable code instead of returning a
+placeholder: the engine either completes the operation or names the boundary
+that refused it.
 
 Distribution is a fourth plane that touches the package but never the code:
 
@@ -69,13 +90,17 @@ access to application internals, no server component, and no stored secret.
 
 ## Directory Layout
 
-| Path          | Contents                                                                    |
-| ------------- | --------------------------------------------------------------------------- |
-| `IyanZign/`   | Application targets and feature modules (roadmap step 2)                    |
-| `Core/`       | Mirrored core engine modules plus `.sync-manifest.json` (roadmap step 3)   |
-| `Scripts/`    | Python release tooling: notes, feeds, package validation                    |
-| `Docs/`       | Published portal, installer bootstrappers, guides, and generated feeds      |
-| `.github/`    | Issue templates, pull request template, Dependabot, and workflows           |
+| Path          | Contents                                                                     |
+| ------------- | ---------------------------------------------------------------------------- |
+| `project.yml` | XcodeGen specification for every target; the project file is generated from it |
+| `Sources/`    | Application layer: entry point, routes, state, and screens                    |
+| `Core/`       | `IyanZignCore` framework modules plus `.sync-manifest.json`                  |
+| `Extensions/` | Widget and App Intents targets embedded in the application                    |
+| `Resources/`  | Entitlements and the property lists generated by XcodeGen                     |
+| `Tests/`      | XCTest suites for the signing engine, runtime, tunnel, healer, and backups    |
+| `Scripts/`    | Python release tooling: notes, feeds, package validation                      |
+| `Docs/`       | Published portal, installer bootstrappers, guides, and generated feeds        |
+| `.github/`    | Issue templates, pull request template, Dependabot, and workflows            |
 
 Every parent directory holds direct files next to its subdirectories. A
 directory whose only child is another directory is a governance violation and
@@ -98,8 +123,8 @@ Core engines are synchronized by the `core-integration` workflow:
 4. The job verifies that the native layout was mirrored one-to-one and that no
    residual identifier survived. A mismatch fails the run before any change is
    proposed.
-5. The result is committed with `git commit --no-verify -s` and opened as a
-   pull request for human review.
+5. The result is committed with `git commit --no-verify` using the structured
+   message standard and opened as a pull request for human review.
 
 ## Concurrency Model
 
@@ -226,7 +251,7 @@ checked-in copies remain repository-agnostic and resolve the slug from `origin`.
 
 | Workflow                    | Trigger                              | Responsibility                                                            |
 | --------------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
-| `_build-and-package.yml`    | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
+| `_build-and-package.yml`    | Called by other workflows            | Generate the project from `project.yml`, resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
 | `pull-request.yml`          | Push to `main`, pull request         | Preflight suite, governance (version, changelog, hierarchy, structured commit messages and description), automatic repository identity synchronization after a rename, iOS and macOS builds with tests |
 | `ci-diagnostics.yml`        | Pull Request failed                  | Apply automatic formatting and push once, otherwise re-run failed jobs once |
 | `ci-automerge.yml`          | `automerge` label, Pull Request success | Validate the description, then `gh pr merge --squash --delete-branch` |
@@ -321,6 +346,13 @@ git tag v<VERSION>  ──►  release-tag.yml
 
 - Unit tests cover every core module; new code carries at least eighty percent
   line coverage.
+- `Tests/` exercises the signing engine (Mach-O slices, signature-slot
+  embedding, load-command injection, CodeDirectory determinism, archive round
+  trips, profile parsing, CoreTrust export), the virtual runtime (identifier
+  rewriting, side-by-side copies, isolated containers and defaults, removal),
+  the loopback tunnel (settings, protocol configuration, checksums, packet
+  parsing), the healer (stage transitions, mount short-circuit, failure
+  mapping), and `.izbackup` sealing (round trip, wrong password, tampering).
 - Integration tests exercise the application layer against in-memory
   implementations of the platform protocols.
 - Tests run on an iPhone simulator and on macOS in continuous integration and

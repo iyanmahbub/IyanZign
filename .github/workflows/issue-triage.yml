@@ -73,7 +73,7 @@ jobs:
             const paths = files.map((file) => file.filename);
             const touches = (predicate) => paths.some(predicate);
             if (touches((p) => p.startsWith('Core/'))) wanted.add('core');
-            if (touches((p) => p.startsWith('IyanZign/'))) wanted.add('app');
+            if (touches((p) => p.startsWith('Sources/'))) wanted.add('app');
             if (touches((p) => p.startsWith('Scripts/'))) wanted.add('scripts');
             if (touches((p) => p.startsWith('Docs/') || p.endsWith('.md'))) wanted.add('documentation');
             if (touches((p) => p.startsWith('.github/'))) wanted.add('ci');
