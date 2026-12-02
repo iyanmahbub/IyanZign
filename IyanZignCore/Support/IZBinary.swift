@@ -76,6 +76,22 @@ public struct IZBinaryReader: Sendable {
         return UInt32(raw[0]) << 24 | UInt32(raw[1]) << 16 | UInt32(raw[2]) << 8 | UInt32(raw[3])
     }
 
+    /// Read a 16-bit little-endian integer.
+    ///
+    /// The ZIP container is the one format the engine reads in little-endian
+    /// order, so the reader exposes both orders instead of byte-swapping at
+    /// every call site.
+    public mutating func readUInt16LittleEndian() throws -> UInt16 {
+        let raw = try readBytes(2)
+        return UInt16(raw[1]) << 8 | UInt16(raw[0])
+    }
+
+    /// Read a 32-bit little-endian integer.
+    public mutating func readUInt32LittleEndian() throws -> UInt32 {
+        let raw = try readBytes(4)
+        return UInt32(raw[3]) << 24 | UInt32(raw[2]) << 16 | UInt32(raw[1]) << 8 | UInt32(raw[0])
+    }
+
     /// Read a 64-bit big-endian integer.
     public mutating func readUInt64() throws -> UInt64 {
         let high = try readUInt32()
@@ -159,6 +175,20 @@ public struct IZBinaryWriter: Sendable {
         storage.append(UInt8((value >> 16) & 0xFF))
         storage.append(UInt8((value >> 8) & 0xFF))
         storage.append(UInt8(value & 0xFF))
+    }
+
+    /// Append a 16-bit little-endian integer.
+    public mutating func appendLittleEndian(_ value: UInt16) {
+        storage.append(UInt8(value & 0xFF))
+        storage.append(UInt8((value >> 8) & 0xFF))
+    }
+
+    /// Append a 32-bit little-endian integer.
+    public mutating func appendLittleEndian(_ value: UInt32) {
+        storage.append(UInt8(value & 0xFF))
+        storage.append(UInt8((value >> 8) & 0xFF))
+        storage.append(UInt8((value >> 16) & 0xFF))
+        storage.append(UInt8((value >> 24) & 0xFF))
     }
 
     /// Append a 64-bit big-endian integer.
