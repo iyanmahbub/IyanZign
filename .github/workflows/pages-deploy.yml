@@ -46,6 +46,20 @@ jobs:
           python3 -c 'import json; json.load(open("Docs/releases.json", encoding="utf-8")); print("releases.json is valid JSON")'
           python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/appcast.xml"); print("appcast.xml is well-formed XML")'
 
+      - name: Bind the bootstrappers to this repository
+        shell: bash
+        env:
+          SITE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="v$(tr -d '[:space:]' < VERSION)"
+          for script in Docs/install.sh Docs/install.ps1; do
+            sed -i "s|__REPOSITORY__|${SITE_REPOSITORY}|g; s|__VERSION__|${tag}|g" "$script"
+            grep -q "$SITE_REPOSITORY" "$script"
+            grep -q "$tag" "$script"
+            echo "Bound $script to $SITE_REPOSITORY at $tag"
+          done
+
       - name: Configure site
         uses: actions/configure-pages@v5
 
