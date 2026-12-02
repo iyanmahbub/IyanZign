@@ -65,7 +65,7 @@ public actor IZInstaller {
             try await fileClient.makeDirectory(stagingDirectory)
             let remotePath = "\(stagingDirectory)/\(fileName)"
             try await fileClient.write(package, to: remotePath)
-            fileClient.close()
+            await fileClient.close()
 
             let installChannel = try await service(
                 named: "com.apple.mobile.installation_proxy",
@@ -79,7 +79,7 @@ public actor IZInstaller {
             } else {
                 try await proxy.install(packagePath: remotePath, progress: progress)
             }
-            proxy.close()
+            await proxy.close()
             await lockdown.close()
 
             return Report(
@@ -112,7 +112,7 @@ public actor IZInstaller {
             )
             let proxy = IZInstallationProxy(socket: channel)
             try await proxy.uninstall(bundleIdentifier: bundleIdentifier)
-            proxy.close()
+            await proxy.close()
             await lockdown.close()
         } catch {
             await lockdown.close()

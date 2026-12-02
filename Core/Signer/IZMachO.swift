@@ -328,7 +328,8 @@ extension IZMachO {
         guard !path.isEmpty else {
             throw IZError.signing("injected library path is empty")
         }
-        let magic = try IZBinaryReader(data: slice).readUInt32()
+        var headerReader = IZBinaryReader(data: slice)
+        let magic = try headerReader.readUInt32()
         guard magic == magic64 else {
             throw IZError.signing("only 64-bit slices accept injected libraries")
         }

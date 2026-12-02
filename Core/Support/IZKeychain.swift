@@ -92,10 +92,12 @@ public enum IZKeychain {
         ]
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let result else {
+        guard status == errSecSuccess, let result,
+              CFGetTypeID(result) == SecIdentityGetTypeID() else {
             return nil
         }
-        return result as? SecIdentity
+        // The type identifier above proves the value is an identity.
+        return unsafeDowncast(result as AnyObject, to: SecIdentity.self)
     }
 
     /// Pairing records carry PEM or raw PKCS #1 data; normalize to DER.

@@ -25,7 +25,7 @@ public final class IZLoopbackRelay: @unchecked Sendable {
     }
 
     /// One relayed conversation.
-    private final class Flow {
+    private final class Flow: @unchecked Sendable {
         let key: FlowKey
         let connection: NWConnection
         var nextSequence: UInt32

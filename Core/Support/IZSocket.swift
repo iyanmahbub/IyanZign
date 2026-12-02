@@ -69,22 +69,22 @@ public final class IZSocket: @unchecked Sendable {
         connection.stateUpdateHandler = { [weak self] state in
             self?.handle(state: state)
         }
-        lock.lock()
-        if let failure {
-            lock.unlock()
+        if let failure = lock.withLock({ failure }) {
             throw failure
         }
-        self.connection = connection
-        lock.unlock()
+        lock.withLock { self.connection = connection }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            lock.lock()
-            if let failure {
-                lock.unlock()
-                continuation.resume(throwing: failure)
+            let recorded: IZError? = lock.withLock {
+                guard let failure else {
+                    openWaiter = continuation
+                    return nil
+                }
+                return failure
+            }
+            if let recorded {
+                continuation.resume(throwing: recorded)
                 return
             }
-            openWaiter = continuation
-            lock.unlock()
             connection.start(queue: queue)
         }
     }
@@ -112,17 +112,18 @@ public final class IZSocket: @unchecked Sendable {
             return Data()
         }
         while true {
-            lock.lock()
-            let available = inbox.count
-            let recordedFailure = failure
-            if available >= count {
-                let slice = Data(inbox.prefix(count))
-                inbox.removeFirst(count)
-                lock.unlock()
+            let outcome = lock.withLock { () -> (Data?, IZError?) in
+                if inbox.count >= count {
+                    let slice = Data(inbox.prefix(count))
+                    inbox.removeFirst(count)
+                    return (slice, nil)
+                }
+                return (nil, failure)
+            }
+            if let slice = outcome.0 {
                 return slice
             }
-            lock.unlock()
-            if let recordedFailure {
+            if let recordedFailure = outcome.1 {
                 throw recordedFailure
             }
             try await awaitData()
@@ -132,16 +133,18 @@ public final class IZSocket: @unchecked Sendable {
     /// Read whatever is buffered, waiting for at least one byte.
     public func receiveChunk() async throws -> Data {
         while true {
-            lock.lock()
-            let recordedFailure = failure
-            if !inbox.isEmpty {
-                let drained = inbox
-                inbox.removeAll(keepingCapacity: true)
-                lock.unlock()
+            let outcome = lock.withLock { () -> (Data?, IZError?) in
+                if !inbox.isEmpty {
+                    let drained = inbox
+                    inbox.removeAll(keepingCapacity: true)
+                    return (drained, nil)
+                }
+                return (nil, failure)
+            }
+            if let drained = outcome.0 {
                 return drained
             }
-            lock.unlock()
-            if let recordedFailure {
+            if let recordedFailure = outcome.1 {
                 throw recordedFailure
             }
             try await awaitData()
@@ -227,20 +230,25 @@ public final class IZSocket: @unchecked Sendable {
 
     private func awaitData() async throws {
         try await withCheckedThrowingContinuation { (pending: CheckedContinuation<Void, Error>) in
-            lock.lock()
-            if let failure {
-                lock.unlock()
-                pending.resume(throwing: failure)
+            let outcome: (IZError?, Bool) = lock.withLock {
+                if let failure {
+                    return (failure, false)
+                }
+                if !inbox.isEmpty || isClosed {
+                    return (nil, true)
+                }
+                readWaiter = pending
+                startReadLocked()
+                return (nil, false)
+            }
+            if let recorded = outcome.0 {
+                pending.resume(throwing: recorded)
                 return
             }
-            if !inbox.isEmpty || isClosed {
-                lock.unlock()
+            if outcome.1 {
                 pending.resume()
                 return
             }
-            readWaiter = pending
-            startReadLocked()
-            lock.unlock()
         }
     }
 

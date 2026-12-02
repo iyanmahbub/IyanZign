@@ -9,7 +9,7 @@
 //
 
 import Foundation
-import NetworkExtension
+@preconcurrency import NetworkExtension
 
 /// Tunnel addressing and relay configuration.
 public struct IZLoopbackTunnelConfiguration: Sendable, Equatable {

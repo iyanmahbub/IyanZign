@@ -9,7 +9,7 @@
 
 import Darwin
 import Foundation
-import NetworkExtension
+@preconcurrency import NetworkExtension
 
 /// Packet tunnel that publishes a loopback service to the device.
 public final class IZLoopbackTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
