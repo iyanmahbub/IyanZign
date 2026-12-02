@@ -10,7 +10,7 @@ import Foundation
 import IyanZignCore
 
 /// Destination a link or a tab selects.
-public enum IZRoute: String, Hashable, CaseIterable {
+public enum IZRoute: String, Sendable, Hashable, CaseIterable {
     case library
     case device
     case backup

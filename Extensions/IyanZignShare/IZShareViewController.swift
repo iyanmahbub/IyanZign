@@ -7,8 +7,8 @@
 //
 
 @preconcurrency import Foundation
-@preconcurrency import UIKit
 import IyanZignShared
+@preconcurrency import UIKit
 
 /// Principal class of the share extension.
 final class IZShareViewController: UIViewController {
@@ -49,10 +49,11 @@ final class IZShareViewController: UIViewController {
                 rejected += 1
                 continue
             }
-            if (try? IZAppGroupStore.deposit(fileAt: url)) == nil {
-                rejected += 1
-            } else {
+            do {
+                _ = try IZAppGroupStore.deposit(fileAt: url)
                 delivered += 1
+            } catch {
+                rejected += 1
             }
         }
         complete(delivered: delivered, rejected: rejected)

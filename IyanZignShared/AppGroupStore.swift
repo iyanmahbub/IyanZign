@@ -51,7 +51,7 @@ public enum IZAppGroupStore {
     @discardableResult
     public static func publish(_ snapshot: IZSharedSnapshot) -> Bool {
         guard let defaults = IZAppGroup.defaults,
-              let encoded = try? JSONEncoder.shared.encode(snapshot) else {
+              let encoded = IZCodec.encode(snapshot) else {
             return false
         }
         defaults.set(encoded, forKey: snapshotKey)
@@ -65,7 +65,7 @@ public enum IZAppGroupStore {
     public static func read() -> IZSharedSnapshot {
         guard let defaults = IZAppGroup.defaults else { return .empty }
         if let data = defaults.data(forKey: snapshotKey),
-           let snapshot = try? JSONDecoder.shared.decode(IZSharedSnapshot.self, from: data) {
+           let snapshot = IZCodec.decode(IZSharedSnapshot.self, from: data) {
             return snapshot
         }
         return IZSharedSnapshot(
@@ -96,7 +96,7 @@ public enum IZAppGroupStore {
     public static func inbox() -> [IZSharedInboxItem] {
         guard let defaults = IZAppGroup.defaults,
               let data = defaults.data(forKey: inboxKey),
-              let items = try? JSONDecoder.shared.decode([IZSharedInboxItem].self, from: data) else {
+              let items = IZCodec.decode([IZSharedInboxItem].self, from: data) else {
             return []
         }
         return items.sorted { $0.receivedAt > $1.receivedAt }
@@ -117,7 +117,7 @@ public enum IZAppGroupStore {
         guard let defaults = IZAppGroup.defaults else { return }
         var items = inbox()
         items.insert(item, at: 0)
-        guard let encoded = try? JSONEncoder.shared.encode(Array(items.prefix(20))) else { return }
+        guard let encoded = IZCodec.encode(Array(items.prefix(20))) else { return }
         defaults.set(encoded, forKey: inboxKey)
     }
 }
@@ -130,20 +130,23 @@ public enum IZSharedError: Error, Sendable, Equatable {
     case copyFailed(String)
 }
 
-extension JSONEncoder {
-    /// Encoder configured for the values in this module.
-    static let shared: JSONEncoder = {
+
+/// Date-stable codecs for the values in this module.
+///
+/// Encoders are built per call: a shared instance would be mutable state that
+/// Swift 6 correctly refuses to let two isolation domains reach at once.
+enum IZCodec {
+    /// Encode `value` with ISO 8601 dates.
+    static func encode<T: Encodable>(_ value: T) -> Data? {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }()
-}
+        return try? encoder.encode(value)
+    }
 
-extension JSONDecoder {
-    /// Decoder configured for the values in this module.
-    static let shared: JSONDecoder = {
+    /// Decode `type` from `data`, reading ISO 8601 dates.
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
+        return try? decoder.decode(type, from: data)
+    }
 }
