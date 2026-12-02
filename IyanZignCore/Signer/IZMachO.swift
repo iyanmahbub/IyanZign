@@ -324,7 +324,11 @@ extension IZMachO {
     /// The command is written into the header padding that precedes the first
     /// section, which is the only region a signed image can grow into without
     /// moving content that page hashes already cover.
-    public static func appending(loadDylib path: String, to slice: Data) throws -> Data {
+    public static func appending(
+        loadDylib path: String,
+        to slice: Data,
+        weak: Bool = false
+    ) throws -> Data {
         guard !path.isEmpty else {
             throw IZError.signing("injected library path is empty")
         }
@@ -341,7 +345,11 @@ extension IZMachO {
             throw IZError.signing("image has no header padding for \(path)")
         }
         var command = IZBinaryWriter()
-        command.append(UInt32(0x0C))
+        // LC_LOAD_WEAK_DYLIB lets an optional runtime capability be absent
+        // without preventing the application from launching.
+        // LC_LOAD_WEAK_DYLIB is LC_LOAD_DYLIB with the LC_REQ_DYLD bit set; the
+        // bare 0x1F value is not a command the loader recognises.
+        command.append(UInt32(weak ? 0x8000_001F : 0x0C))
         command.append(UInt32(paddedLength))
         command.append(UInt32(24))
         command.append(UInt32(2))

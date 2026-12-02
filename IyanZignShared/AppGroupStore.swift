@@ -92,6 +92,26 @@ public enum IZAppGroupStore {
         return item
     }
 
+    /// Deliver a shared web link into the inbox as a small text drop.
+    ///
+    /// A link is not a file, so it is written as an `.izlink` note and picked up
+    /// by the same drain that handles shared packages.
+    public static func deposit(link: String) throws -> IZSharedInboxItem {
+        guard let destination = IZAppGroup.directory(inboxDirectoryName) else {
+            throw IZSharedError.containerUnavailable
+        }
+        let name = "Shared-\(UUID().uuidString.prefix(8)).izlink"
+        let target = destination.appendingPathComponent(name)
+        do {
+            try Data(link.utf8).write(to: target, options: .atomic)
+        } catch {
+            throw IZSharedError.copyFailed(name)
+        }
+        let item = IZSharedInboxItem(fileName: name, relativePath: "\(inboxDirectoryName)/\(name)")
+        append(item)
+        return item
+    }
+
     /// Every package the share sheet has delivered, newest first.
     public static func inbox() -> [IZSharedInboxItem] {
         guard let defaults = IZAppGroup.defaults,

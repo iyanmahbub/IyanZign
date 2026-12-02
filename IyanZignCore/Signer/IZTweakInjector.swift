@@ -17,7 +17,11 @@ public enum IZTweakInjector {
     public static let frameworksDirectory = "Frameworks"
 
     /// Copy `libraries` into `bundle` and patch the main executable.
-    public static func inject(_ libraries: [URL], into bundle: URL) throws -> [String] {
+    public static func inject(
+        _ libraries: [URL],
+        into bundle: URL,
+        weakLibraryNames: Set<String> = []
+    ) throws -> [String] {
         guard !libraries.isEmpty else { return [] }
         let facts = try IZBundleFacts(bundle: bundle)
         let manager = FileManager.default
@@ -51,7 +55,11 @@ public enum IZTweakInjector {
             var payload = try sliceData(binary, slice: slice)
             for name in injected {
                 let path = "@executable_path/\(frameworksDirectory)/\(name)"
-                payload = try IZMachO.appending(loadDylib: path, to: payload)
+                payload = try IZMachO.appending(
+                    loadDylib: path,
+                    to: payload,
+                    weak: weakLibraryNames.contains(name)
+                )
             }
             rewritten.append((slice, payload))
         }

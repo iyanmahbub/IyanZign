@@ -47,6 +47,46 @@ final class IZAppSignerTests: XCTestCase {
         _ = try IZMachO.signatureSlot(in: injected)
     }
 
+    func testWeakLibraryCommandCarriesTheRequiredDylibBit() throws {
+        let image = IZTestSupport.machO()
+        let strong = try IZMachO.appending(
+            loadDylib: "@executable_path/Frameworks/sample.dylib",
+            to: image
+        )
+        let weak = try IZMachO.appending(
+            loadDylib: "@executable_path/Frameworks/sample.dylib",
+            to: image,
+            weak: true
+        )
+        XCTAssertEqual(try lastLoadCommand(in: strong), 0x0C, "a normal dependency is LC_LOAD_DYLIB")
+        XCTAssertEqual(
+            try lastLoadCommand(in: weak),
+            0x8000_001F,
+            "an optional dependency is LC_LOAD_WEAK_DYLIB with the LC_REQ_DYLD bit"
+        )
+    }
+
+    /// Command value of the last load command, which is the one the injector wrote.
+    private func lastLoadCommand(in image: Data) throws -> UInt32 {
+        var reader = IZBinaryReader(data: image)
+        _ = try reader.readUInt32()
+        _ = try reader.readUInt32()
+        _ = try reader.readUInt32()
+        _ = try reader.readUInt32()
+        let count = Int(try reader.readUInt32())
+        _ = try reader.readUInt32()
+        var offset = 32
+        var last: UInt32 = 0
+        for _ in 0..<count {
+            try reader.seek(to: offset)
+            let command = try reader.readUInt32()
+            let size = Int(try reader.readUInt32())
+            last = command
+            offset += size
+        }
+        return last
+    }
+
     func testCodeDirectoryIsDeterministicAndCoversEveryPage() throws {
         let slice = IZTestSupport.machO()
         let request = IZCodeDirectoryRequest(

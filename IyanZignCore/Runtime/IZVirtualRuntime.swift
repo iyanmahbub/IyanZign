@@ -169,6 +169,82 @@ public actor IZVirtualRuntime {
         return app
     }
 
+    /// Clone an installed application into a fresh identifier and data container.
+    public func clone(
+        _ app: IZVirtualApp,
+        displayName: String? = nil,
+        copyContainer: Bool = false
+    ) throws -> IZVirtualApp {
+        let sourceBundle = configuration.root.appendingPathComponent(app.bundlePath)
+        guard fileManager.fileExists(atPath: sourceBundle.path) else {
+            throw IZError.notFound("bundle for \(app.displayName) is gone")
+        }
+        let copyNumber = ledger.filter {
+            $0.sourceBundleIdentifier == app.sourceBundleIdentifier
+        }.count + 1
+        let virtualIdentifier = Self.virtualIdentifier(
+            for: app.sourceBundleIdentifier,
+            copy: copyNumber,
+            prefix: configuration.identifierPrefix
+        )
+        let applicationDirectory = configuration.root
+            .appendingPathComponent("Applications")
+            .appendingPathComponent(virtualIdentifier)
+        let destinationBundle = applicationDirectory
+            .appendingPathComponent("Payload")
+            .appendingPathComponent(sourceBundle.lastPathComponent)
+        let destinationContainer = configuration.root
+            .appendingPathComponent("Containers/Data/Application")
+            .appendingPathComponent(UUID().uuidString)
+        try fileManager.createDirectory(
+            at: destinationBundle.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try fileManager.copyItem(at: sourceBundle, to: destinationBundle)
+        try copyContainerData(
+            from: app,
+            copying: copyContainer,
+            into: destinationContainer
+        )
+        let name = displayName ?? app.displayName + " (\(copyNumber))"
+        try IZBundleRewriter.rewrite(
+            bundle: destinationBundle,
+            bundleIdentifier: virtualIdentifier,
+            displayName: name
+        )
+        let clone = IZVirtualApp(
+            id: UUID(),
+            sourceBundleIdentifier: app.sourceBundleIdentifier,
+            bundleIdentifier: virtualIdentifier,
+            displayName: name,
+            bundlePath: relative(destinationBundle),
+            containerPath: relative(destinationContainer),
+            payloadLibrary: app.payloadLibrary,
+            installedAt: Date()
+        )
+        ledger.append(clone)
+        try persistLedger()
+        return clone
+    }
+
+    /// Give a clone its own data container, optionally seeded with the original.
+    private func copyContainerData(
+        from app: IZVirtualApp,
+        copying: Bool,
+        into destination: URL
+    ) throws {
+        guard copying else {
+            try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
+            return
+        }
+        let source = configuration.root.appendingPathComponent(app.containerPath)
+        guard fileManager.fileExists(atPath: source.path) else {
+            try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
+            return
+        }
+        try fileManager.copyItem(at: source, to: destination)
+    }
+
     /// Remove an application and its data container.
     public func remove(_ app: IZVirtualApp) throws {
         let bundle = configuration.root.appendingPathComponent(app.bundlePath)

@@ -3,7 +3,8 @@
 //  IyanZignWidget
 //
 //  Home screen widget that reports the runtime inventory shared through the App
-//  Group container.
+//  Group container. It also counts the packages the share sheet left in the
+//  inbox, so a dropped bundle is visible without opening the application.
 //
 
 import IyanZignShared
@@ -13,11 +14,18 @@ import WidgetKit
 struct IZWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: IZSharedSnapshot
+    let inboxCount: Int
+
+    static let placeholder = IZWidgetEntry(
+        date: Date(),
+        snapshot: .empty,
+        inboxCount: 0
+    )
 }
 
 struct IZWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> IZWidgetEntry {
-        IZWidgetEntry(date: Date(), snapshot: .empty)
+        .placeholder
     }
 
     func getSnapshot(in context: Context, completion: @escaping (IZWidgetEntry) -> Void) {
@@ -30,33 +38,91 @@ struct IZWidgetProvider: TimelineProvider {
     }
 
     private func entry() -> IZWidgetEntry {
-        IZWidgetEntry(date: Date(), snapshot: IZAppGroupStore.read())
+        IZWidgetEntry(
+            date: Date(),
+            snapshot: IZAppGroupStore.read(),
+            inboxCount: IZAppGroupStore.inbox().count
+        )
     }
 }
 
 struct IZWidgetView: View {
     let entry: IZWidgetEntry
 
+    @Environment(\.widgetFamily)
+    private var family
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "signature")
-                Text("IyanZign")
-                    .font(.caption.weight(.semibold))
+        content
+            .containerBackground(.fill.tertiary, for: .widget)
+            .widgetURL(URL(string: "iyanzign://home"))
+    }
+
+    @ViewBuilder private var content: some View {
+        switch family {
+        case .systemMedium:
+            HStack(alignment: .top, spacing: 18) {
+                countColumn
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        entry.snapshot.tunnelActive ? "Tunnel active" : "Tunnel stopped",
+                        systemImage: entry.snapshot.tunnelActive ? "bolt.horizontal.circle" : "bolt.slash"
+                    )
+                    Label("\(entry.inboxCount) waiting to install", systemImage: "tray.and.arrow.down")
+                    if let device = entry.snapshot.deviceName, !device.isEmpty {
+                        Label(device, systemImage: "iphone")
+                    }
+                    if entry.snapshot.hasData {
+                        Text(entry.snapshot.updatedAt, format: .relative(presentation: .named))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        default:
+            VStack(alignment: .leading, spacing: 6) {
+                header
+                Text("\(entry.snapshot.applicationCount)")
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                Text(entry.snapshot.applicationLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Label(
+                    entry.snapshot.tunnelActive ? "Tunnel active" : "Tunnel stopped",
+                    systemImage: entry.snapshot.tunnelActive ? "bolt.horizontal.circle" : "bolt.slash"
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                if entry.inboxCount > 0 {
+                    Label("\(entry.inboxCount) in the inbox", systemImage: "tray.and.arrow.down")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var countColumn: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            header
             Text("\(entry.snapshot.applicationCount)")
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(size: 40, weight: .semibold, design: .rounded))
             Text(entry.snapshot.applicationLabel)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            Label(
-                entry.snapshot.tunnelActive ? "Tunnel active" : "Tunnel stopped",
-                systemImage: entry.snapshot.tunnelActive ? "bolt.horizontal.circle" : "bolt.slash"
-            )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
-        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "signature")
+            Text("IyanZign")
+                .font(.caption.weight(.semibold))
+        }
     }
 }
 
@@ -67,7 +133,7 @@ struct IyanZignWidget: Widget {
             IZWidgetView(entry: entry)
         }
         .configurationDisplayName("IyanZign")
-        .description("Applications in the virtual runtime and the device link state.")
+        .description("Applications in the virtual runtime, the device link, and packages waiting in the inbox.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

@@ -14,9 +14,14 @@ import UniformTypeIdentifiers
 struct IZSourcesView: View {
     @Environment(IZCatalogModel.self)
     private var catalog
+    @Environment(IZAppModel.self)
+    private var appModel
     @State private var isAdding = false
     @State private var isShowingExport = false
     @State private var isImporting = false
+    @State private var isShowingQRImport = false
+    @State private var isPasting = false
+    @State private var pastedAddress = ""
 
     var body: some View {
         List {
@@ -35,17 +40,24 @@ struct IZSourcesView: View {
                 }
             } else {
                 Section("Sources") {
-                    ForEach(catalog.sources) { source in
+                    ForEach(visibleSources) { source in
                         row(for: source)
                     }
                     .onDelete { offsets in
                         let doomed = offsets.compactMap { index in
-                            catalog.sources.indices.contains(index) ? catalog.sources[index] : nil
+                            visibleSources.indices.contains(index) ? visibleSources[index] : nil
                         }
                         Task {
                             for source in doomed {
                                 await catalog.remove(source)
                             }
+                        }
+                    }
+                }
+                if !hiddenSources.isEmpty {
+                    Section("Hidden") {
+                        ForEach(hiddenSources) { source in
+                            row(for: source)
                         }
                     }
                 }
@@ -78,6 +90,15 @@ struct IZSourcesView: View {
                     Button("Import a source list…") {
                         isImporting = true
                     }
+                    Button("Paste from clipboard") {
+                        if let value = IZPasteboard.string {
+                            pastedAddress = value
+                        }
+                        isPasting = true
+                    }
+                    Button("Scan QR code") {
+                        isShowingQRImport = true
+                    }
                     Button("Export this source list") {
                         isShowingExport = true
                     }
@@ -88,6 +109,20 @@ struct IZSourcesView: View {
         }
         .sheet(isPresented: $isAdding) {
             IZSourceAddSheet()
+        }
+        .sheet(isPresented: $isPasting) {
+            IZSourcePasteSheet(address: $pastedAddress) { value in
+                Task {
+                    await catalog.addSource(value)
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingQRImport) {
+            IZSourceQRImportSheet { value in
+                Task {
+                    await catalog.addSource(value)
+                }
+            }
         }
         .sheet(isPresented: $isShowingExport) {
             IZSourceExportSheet(document: catalog.exportedSources)
@@ -100,20 +135,114 @@ struct IZSourcesView: View {
         .safeAreaInset(edge: .bottom) {
             statusBar
         }
+        .task {
+            await adoptSharedSource()
+        }
+        .onChange(of: appModel.pendingSharedSource) {
+            Task {
+                await adoptSharedSource()
+            }
+        }
+    }
+
+    /// Add a feed the share sheet handed over, then clear the handoff.
+    private func adoptSharedSource() async {
+        guard let feed = appModel.pendingSharedSource else {
+            return
+        }
+        appModel.pendingSharedSource = nil
+        await catalog.addSource(feed.absoluteString)
+    }
+
+    private var visibleSources: [IZSavedSource] {
+        catalog.sources.filter { !$0.isHidden }
+    }
+
+    private var hiddenSources: [IZSavedSource] {
+        catalog.sources.filter(\.isHidden)
     }
 
     private func row(for source: IZSavedSource) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(source.name)
-                .font(.subheadline.weight(.medium))
+        NavigationLink {
+            SourceDetailCatalogView(source: source)
+        } label: {
+            summary(for: source)
+        }
+        .contextMenu {
+            actions(for: source)
+        }
+    }
+
+    private func summary(for source: IZSavedSource) -> some View {
+        let health = catalog.health(for: source)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(source.name)
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 6)
+                healthBadge(health)
+            }
             Text(source.url.host() ?? source.url.absoluteString)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Added \(source.addedAt.formatted(date: .abbreviated, time: .omitted))")
+            Text(health.detail)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .lineLimit(2)
         }
         .padding(.vertical, 2)
+        .opacity(source.isHidden ? 0.55 : 1)
+    }
+
+    @ViewBuilder
+    private func actions(for source: IZSavedSource) -> some View {
+        Button {
+            catalog.setHidden(!source.isHidden, for: source)
+            catalog.statusMessage = source.isHidden
+                ? "\(source.name) is back in the catalog."
+                : "\(source.name) is hidden and will not be refreshed."
+        } label: {
+            Label(
+                source.isHidden ? "Show source" : "Hide source",
+                systemImage: source.isHidden ? "eye" : "eye.slash"
+            )
+        }
+        Button {
+            IZPasteboard.copy(source.url.absoluteString)
+            catalog.statusMessage = "Copied the address of \(source.name)."
+        } label: {
+            Label("Copy address", systemImage: "doc.on.doc")
+        }
+        Button(role: .destructive) {
+            Task {
+                await catalog.remove(source)
+            }
+        } label: {
+            Label("Remove source", systemImage: "trash")
+        }
+    }
+
+    private func healthBadge(_ health: IZSourceHealth) -> some View {
+        let symbol: String
+        let tint: Color
+        switch health.state {
+        case .healthy:
+            symbol = "checkmark.circle.fill"
+            tint = .green
+        case .checking:
+            symbol = "arrow.triangle.2.circlepath"
+            tint = .blue
+        case .unreachable:
+            symbol = "exclamationmark.triangle.fill"
+            tint = .orange
+        case .unknown:
+            symbol = "circle.dashed"
+            tint = .secondary
+        }
+        return Image(systemName: symbol)
+            .font(.caption)
+            .foregroundStyle(tint)
+            .accessibilityLabel(health.state.rawValue)
     }
 
     private var statusBar: some View {

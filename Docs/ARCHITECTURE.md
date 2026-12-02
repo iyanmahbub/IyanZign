@@ -113,7 +113,7 @@ access to application internals, no server component, and no stored secret.
 | Path               | Contents                                                                  |
 | ------------------ | ------------------------------------------------------------------------- |
 | `project.yml`      | XcodeGen specification for every target; the project file is generated from it |
-| `IyanZign/`        | Application target: `App/`, `Features/` (Discover, Sources, Library, Certificates, Settings), `Models/`, `Services/`, `Resources/` |
+| `IyanZign/`        | Application target: `App/`, `Features/` (Home, Discover, Search, Sources, Library, Studio, Certificates, Settings), `Models/`, `Services/`, `Resources/` |
 | `IyanZignCore/`    | Engine framework: `CoreModule.swift`, `CoreBridge.h`, and the seven modules |
 | `IyanZignShared/`  | App Group contract: `AppGroupStore.swift` and `SharedModels.swift`         |
 | `Extensions/`      | `IyanZignWidget/`, `IyanZignIntents/`, `IyanZignTunnel/`, `IyanZignShare/` |
@@ -369,9 +369,10 @@ git tag v<VERSION>  ──►  release-tag.yml
 - Unit tests cover every core module; new code carries at least eighty percent
   line coverage.
 - `IyanZignTests/` exercises the signing engine (Mach-O slices, signature-slot
-  embedding, load-command injection, CodeDirectory determinism, archive round
-  trips, profile parsing, CoreTrust export), the virtual runtime (identifier
-  rewriting, side-by-side copies, isolated containers and defaults, removal),
+  embedding, strong and weak load-command injection, CodeDirectory determinism,
+  archive round trips, profile parsing, CoreTrust export), the virtual runtime
+  (identifier rewriting, side-by-side copies, cloning, isolated containers and
+  defaults, removal),
   the loopback tunnel (settings, protocol configuration, checksums, packet
   parsing), the healer (stage transitions, mount short-circuit, failure
   mapping), and `.izbackup` sealing (round trip, wrong password, tampering).

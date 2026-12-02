@@ -27,6 +27,14 @@ final class IZCredentialModel {
     var statusMessage = "No signing identity is stored."
     /// Whether an operation is running.
     private(set) var isBusy = false
+    /// A downloaded archive that still needs its password.
+    var pendingArchiveData: Data?
+    /// Profile downloaded alongside `pendingArchiveData`.
+    var pendingProfileData: Data?
+    /// Live revocation state from the most recent status check.
+    var revocationState: IZOCSPStatus.State = .unknown
+    /// Moment the revocation state was observed.
+    var revocationCheckedAt: Date?
 
     private var credentials: IZStoredCredentials?
 
@@ -112,6 +120,81 @@ final class IZCredentialModel {
         }
     }
 
+    /// Ask the certificate status responder whether the stored identity is valid.
+    func checkRevocation() async {
+        guard let stored = credentials ?? IZCredentialVault.load(), stored.hasCertificate else {
+            revocationState = .unknown
+            return
+        }
+        do {
+            let identity = try IZCryptoIdentity(
+                p12: stored.certificateArchive,
+                password: stored.certificatePassword
+            )
+            let status = try await IZLiveOcspChecker().check(identity: identity)
+            revocationState = status.state
+            revocationCheckedAt = status.checkedAt
+            statusMessage = "Certificate status: \(status.state.rawValue)."
+        } catch {
+            revocationState = .unknown
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Download and import a one-tap identity link.
+    func importCertificate(
+        from archiveURL: URL,
+        provisionURL: URL?,
+        password: String?
+    ) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let archive = try await Self.data(from: archiveURL)
+            let profile: Data?
+            if let provisionURL {
+                profile = try await Self.data(from: provisionURL)
+            } else {
+                profile = nil
+            }
+            if let password {
+                _ = await importCertificate(archive: archive, password: password)
+                if let profile {
+                    _ = await importProfile(profile)
+                }
+                return
+            }
+            let imported = await importCertificate(archive: archive, password: "")
+            if imported {
+                if let profile {
+                    _ = await importProfile(profile)
+                }
+            } else {
+                pendingArchiveData = archive
+                pendingProfileData = profile
+                statusMessage = "Enter the password for the downloaded archive."
+            }
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Finish a downloaded identity import with the password the user entered.
+    func completePendingImport(password: String) async {
+        guard let archive = pendingArchiveData else {
+            return
+        }
+        let profile = pendingProfileData
+        let imported = await importCertificate(archive: archive, password: password)
+        if imported {
+            if let profile {
+                _ = await importProfile(profile)
+            }
+            pendingArchiveData = nil
+            pendingProfileData = nil
+        }
+    }
+
     /// Remove every stored credential.
     func removeAll() {
         do {
@@ -124,6 +207,17 @@ final class IZCredentialModel {
     }
 
     // MARK: - Private
+
+    private static func data(from url: URL) async throws -> Data {
+        if url.isFileURL {
+            return try Data(contentsOf: url)
+        }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw IZError.transport("the identity link did not answer with a file")
+        }
+        return data
+    }
 
     private func summary() -> String {
         [certificate?.commonName, profile?.name]

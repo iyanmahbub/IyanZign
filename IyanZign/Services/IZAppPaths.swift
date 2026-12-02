@@ -42,6 +42,16 @@ enum IZAppPaths {
         containerRoot.appendingPathComponent("Downloads", isDirectory: true)
     }
 
+    /// Directory that holds files handed to the unified importer.
+    static var importsDirectory: URL {
+        containerRoot.appendingPathComponent("Imports", isDirectory: true)
+    }
+
+    /// Directory that holds reusable dynamic libraries and bundles.
+    static var injectionVaultDirectory: URL {
+        containerRoot.appendingPathComponent("InjectionVault", isDirectory: true)
+    }
+
     /// Directory that holds packages delivered by the share sheet.
     static var inboxDirectory: URL {
         containerRoot.appendingPathComponent(IZAppGroupStore.inboxDirectoryName, isDirectory: true)
