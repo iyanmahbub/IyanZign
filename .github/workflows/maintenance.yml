@@ -1,0 +1,223 @@
+name: Maintenance
+
+# Weekly repository upkeep: standard labels, governance invariants, local
+# documentation links, workflow health, stale branches, storage usage, and
+# issue triage. Produces a health report and opens a tracking issue when
+# something needs attention.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+concurrency:
+  group: maintenance
+  cancel-in-progress: false
+
+jobs:
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure standard labels exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while IFS='|' read -r name color description; do
+            [[ -z "$name" || "$name" == \#* ]] && continue
+            gh label create "$name" --color "$color" --description "$description" --force
+          done <<'EOF'
+          # Monochrome palette matching the brand identity.
+          bug|18181b|Something is broken.
+          enhancement|18181b|New capability or improvement.
+          documentation|3f3f46|Documentation changes.
+          question|52525b|A question about usage or design.
+          security|0ea5e9|Security related; handled under the security policy.
+          pinned|a1a1aa|Never marked stale.
+          keep-open|a1a1aa|Never marked stale.
+          stale|d4d4d8|No recent activity; scheduled to close.
+          needs-triage|71717a|Awaiting maintainer review.
+          needs-info|71717a|Waiting on the reporter.
+          auto-merge|0ea5e9|Squash-merge automatically once every check is green.
+          breaking-change|0ea5e9|Introduces a breaking change.
+          release|18181b|Release pipeline.
+          maintenance|52525b|Repository upkeep.
+          ci|3f3f46|Continuous integration and automation.
+          build|3f3f46|Build system and toolchain.
+          tests|3f3f46|Test additions or changes.
+          refactor|3f3f46|Code restructuring without behavior change.
+          performance|3f3f46|Performance improvements.
+          chore|52525b|Maintenance work.
+          dependencies|71717a|Dependency updates.
+          swift|3f3f46|Swift source changes.
+          core|18181b|Core engine modules.
+          app|18181b|Application layer.
+          scripts|52525b|Repository scripts.
+          conventional|27272a|Title follows the conventional commit format.
+          size/XS|e4e4e7|Up to 9 changed lines.
+          size/S|e4e4e7|10 to 49 changed lines.
+          size/M|d4d4d8|50 to 199 changed lines.
+          size/L|a1a1aa|200 to 499 changed lines.
+          size/XL|71717a|500 to 999 changed lines.
+          size/XXL|52525b|1000 or more changed lines.
+          EOF
+          echo "Standard labels are present."
+
+      - name: Verify governance invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          failures: list[str] = []
+          skipped = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
+          version = open("VERSION", encoding="utf-8").read().strip()
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              failures.append(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+          for root, directories, files in os.walk("."):
+              directories[:] = [d for d in directories if d not in skipped]
+              if len(directories) == 1 and not files:
+                  failures.append(f"single-child nested directory: {os.path.join(root, directories[0])}")
+          if failures:
+              for failure in failures:
+                  print(f"- {failure}")
+              sys.exit(1)
+          print(f"Governance invariants hold for version {version}.")
+          PY
+
+      - name: Verify local documentation links resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+          from urllib.parse import unquote
+
+          pattern = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+          documents = [Path("README.md"), Path("AGENTS.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"), Path("CODE_OF_CONDUCT.md"), Path("CHANGELOG.md")]
+          documents += sorted(Path("Docs").glob("*.md"))
+          documents += sorted(Path(".github").glob("*.md"))
+          broken: list[str] = []
+          for document in documents:
+              if not document.is_file():
+                  continue
+              for target in pattern.findall(document.read_text(encoding="utf-8")):
+                  target = target.strip()
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  target = unquote(target.split("#", 1)[0])
+                  if not target:
+                      continue
+                  resolved = (document.parent / target).resolve()
+                  if not resolved.exists():
+                      broken.append(f"{document}: {target}")
+          if broken:
+              print("Broken local links:")
+              for item in broken:
+                  print(f"- {item}")
+              sys.exit(1)
+          print(f"All local links in {len(documents)} documents resolve.")
+          PY
+
+  report:
+    name: Health report
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Collect workflow health, storage, branches, and triage state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          summary="$GITHUB_STEP_SUMMARY"
+          now="$(date -u +%s)"
+          week_ago="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+
+          echo "## Maintenance report — $(date -u +%Y-%m-%d)" >> "$summary"
+          echo >> "$summary"
+
+          echo "### Workflow runs" >> "$summary"
+          echo >> "$summary"
+          runs="$(gh run list --limit 200 --json databaseId,name,conclusion,createdAt,event,headBranch,url --jq "[.[] | select(.createdAt >= \"$week_ago\")]")"
+          total="$(jq length <<< "$runs")"
+          failed="$(jq '[.[] | select(.conclusion == "failure")] | length' <<< "$runs")"
+          echo "- Runs in the last seven days: $total" >> "$summary"
+          echo "- Failed: $failed" >> "$summary"
+          echo >> "$summary"
+          jq -r '.[] | select(.conclusion == "failure") | "- [\(.name)](\(.url)) on `\(.headBranch)` (\(.createdAt))"' <<< "$runs" >> "$summary" || true
+          echo >> "$summary"
+          echo "failed-runs=$failed" >> "$GITHUB_ENV"
+
+          echo "### Stale branches" >> "$summary"
+          echo >> "$summary"
+          stale_count=0
+          for branch in $(gh api "repos/$GITHUB_REPOSITORY/branches" --paginate --jq '.[].name'); do
+            [[ "$branch" == "main" ]] && continue
+            committed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq '.commit.committer.date' 2>/dev/null || echo "$now")"
+            committed_epoch="$(date -u -d "$committed" +%s 2>/dev/null || echo "$now")"
+            age_days=$(( (now - committed_epoch) / 86400 ))
+            if (( age_days >= 60 )); then
+              comparison="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$branch" --jq '.status' 2>/dev/null || echo unknown)"
+              echo "- \`$branch\` — last commit ${age_days} days ago, $comparison relative to main" >> "$summary"
+              stale_count=$((stale_count + 1))
+            fi
+          done
+          [[ "$stale_count" == "0" ]] && echo "- None" >> "$summary"
+          echo >> "$summary"
+
+          echo "### Storage" >> "$summary"
+          echo >> "$summary"
+          cache_bytes="$(gh cache list --limit 100 --json sizeInBytes --jq '[.[].sizeInBytes] | add // 0')"
+          artifact_count="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts" --jq '.total_count')"
+          echo "- Cache entries: $(gh cache list --limit 100 --json id --jq 'length') ($(awk "BEGIN {printf \"%.1f\", $cache_bytes / 1048576}") MiB)" >> "$summary"
+          echo "- Artifacts stored: $artifact_count" >> "$summary"
+          echo >> "$summary"
+
+          echo "### Issue triage" >> "$summary"
+          echo >> "$summary"
+          untriaged="$(gh issue list --label needs-triage --state open --limit 100 --json number,title,createdAt)"
+          echo "- Open issues awaiting triage: $(jq length <<< "$untriaged")" >> "$summary"
+          jq -r '.[] | "- #\(.number) \(.title) (opened \(.createdAt))"' <<< "$untriaged" >> "$summary" || true
+          echo >> "$summary"
+
+      - name: Open a tracking issue when workflows are failing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_RUNS: ${{ env.failed-runs }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ "${FAILED_RUNS:-0}" == "0" ]]; then
+            echo "No failed workflow runs in the last seven days."
+            exit 0
+          fi
+          title="Maintenance: workflow failures in the week of $(date -u +%Y-%m-%d)"
+          if [[ "$(gh issue list --search "$title in:title" --state open --json number --jq 'length')" != "0" ]]; then
+            echo "A tracking issue already exists."
+            exit 0
+          fi
+          gh issue create \
+            --title "$title" \
+            --label "maintenance,ci" \
+            --body "$(printf '%s\n' "$FAILED_RUNS workflow run(s) failed in the last seven days. Review the health report and resolve the regressions." "" "Report: $RUN_URL")"
+          echo "::warning title=Failures detected::A tracking issue was opened."

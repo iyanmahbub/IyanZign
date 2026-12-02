@@ -1,0 +1,110 @@
+name: Auto-merge green
+
+# Applies the auto-merge label contract: a pull request carrying the
+# `auto-merge` label is squash-merged by the hosting platform as soon as every
+# check is green and the branch is up to date. This workflow only arms the
+# platform feature; it never merges anything by itself.
+
+on:
+  pull_request_target:
+    types:
+      - labeled
+  workflow_run:
+    workflows:
+      - Continuous Integration
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  arm-auto-merge:
+    name: Arm auto-merge
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name == 'auto-merge') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the pull request
+        id: pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request_target" ]]; then
+            number="$PR_NUMBER"
+          else
+            number="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number')"
+          fi
+          if [[ -z "$number" || "$number" == "null" ]]; then
+            echo "number=" >> "$GITHUB_OUTPUT"
+            echo "No open pull request found."
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "Pull request: #$number"
+
+      - name: Confirm the label, state, and green checks
+        id: eligibility
+        if: steps.pr.outputs.number != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          echo "eligible=false" >> "$GITHUB_OUTPUT"
+          view="$(gh pr view "$PR_NUMBER" --json state,isDraft,labels,mergeable)"
+          state="$(jq -r .state <<< "$view")"
+          draft="$(jq -r .isDraft <<< "$view")"
+          mergeable="$(jq -r .mergeable <<< "$view")"
+          labelled="$(jq -r '[.labels[].name] | index("auto-merge") != null' <<< "$view")"
+          if [[ "$state" != "OPEN" || "$draft" == "true" ]]; then
+            echo "Pull request is not open and ready."
+            exit 0
+          fi
+          if [[ "$labelled" != "true" ]]; then
+            echo "Pull request does not carry the auto-merge label."
+            exit 0
+          fi
+          if [[ "$mergeable" == "CONFLICTING" ]]; then
+            echo "::notice title=Conflicts::Pull request #$PR_NUMBER has merge conflicts; auto-merge left disarmed."
+            exit 0
+          fi
+          # The command exits non-zero when a check failed; keep its JSON either way.
+          checks="$(gh pr checks "$PR_NUMBER" --json name,state 2>/dev/null || true)"
+          pending="$(jq -r '[.[] | select(.state != "SUCCESS" and .state != "SKIPPED" and .state != "NEUTRAL")] | length' <<< "$checks")"
+          if [[ "$pending" != "0" ]]; then
+            echo "Checks pending or failing: $pending"
+            exit 0
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "All checks green; eligible for auto-merge."
+
+      - name: Arm squash auto-merge
+        if: steps.eligibility.outputs.eligible == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          if gh pr merge "$PR_NUMBER" --auto --squash; then
+            echo "::notice title=Auto-merge armed::Pull request #$PR_NUMBER will squash-merge when the hosting platform confirms every requirement."
+          else
+            echo "::notice title=Auto-merge unavailable::Automatic merging is not enabled in the repository settings or the pull request needs review approval."
+          fi

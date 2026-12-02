@@ -1,0 +1,60 @@
+name: Stale issue management
+
+# Keeps the issue tracker actionable: conversations without activity are
+# marked stale, then closed after a grace period. Anything labelled pinned,
+# security, or keep-open is exempt, and any new activity removes the stale
+# mark immediately.
+
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: stale
+  cancel-in-progress: false
+
+jobs:
+  mark-stale:
+    name: Mark and close stale conversations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Mark stale and close expired
+        uses: actions/stale@v9
+        with:
+          repo-token: ${{ github.token }}
+          operations-per-run: 200
+          ascending: true
+          remove-stale-when-updated: true
+          days-before-stale: 60
+          days-before-close: 14
+          days-before-issue-stale: 45
+          days-before-issue-close: 14
+          days-before-pr-stale: 90
+          days-before-pr-close: 21
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: pinned,security,keep-open
+          exempt-pr-labels: pinned,security,keep-open,auto-merge
+          exempt-all-milestones: true
+          stale-issue-message: >-
+            This issue has had no activity for 45 days and is now marked as stale.
+            It will be closed in 14 days unless there is new activity or the `pinned` label is applied.
+            Thank you for helping keep IyanZign tidy.
+          close-issue-message: >-
+            Closing this issue as stale because there has been no activity for 14 days after it was marked.
+            If the problem persists on the latest release, please open a new report with up-to-date details.
+          stale-pr-message: >-
+            This pull request has had no activity for 90 days and is now marked as stale.
+            It will be closed in 21 days unless there is new activity, it is rebased onto main, or the `pinned` label is applied.
+          close-pr-message: >-
+            Closing this pull request as stale because there has been no activity for 21 days after it was marked.
+            The branch is preserved; reopen the pull request or open a new one when the work is ready to continue.
+          labels-to-add-when-unstale: ""
+          labels-to-remove-when-unstale: stale
+          labels-to-add-when-unlocked: ""

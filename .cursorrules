@@ -1,0 +1,102 @@
+IYANZIGN ENGINEERING STANDARDS
+==============================
+
+You are operating inside the IyanZign repository. Follow every rule below
+without exception. Where another document disagrees, these rules win.
+
+IDENTITY
+--------
+- Product: IyanZign
+- Bundle identifier: com.iyanzign.app
+- URL scheme: iyanzign://
+- App Group: group.com.iyanzign.app
+- Author and maintainer: Iyan Mahbub <118460787+iyanmahbub@users.noreply.github.com>
+- Repository: https://github.com/iyanmahbub/IyanZign (default branch: main)
+- License: GNU GPL-3.0
+- Language: Swift 6 language mode with strict concurrency checking enabled
+
+COMMIT PROTOCOL (NON-NEGOTIABLE)
+--------------------------------
+1. Always run `rm -f .git/hooks/*` before committing. The hooks directory must
+   remain empty so no process can append trailers to a commit message.
+2. Always commit with `git commit --no-verify -s -m "<type>(<scope>): <subject>"`.
+   The sign-off is the only trailer ever permitted.
+3. Never add co-author, generated-by, tool-attribution, or any other trailer.
+4. Conventional commit types: feat, fix, perf, refactor, docs, test, ci, build,
+   chore. Breaking changes append `!` and a `BREAKING CHANGE:` footer.
+5. Keep history linear: rebase onto main, then squash-merge.
+6. Write commit messages, comments, and documentation in strict, idiomatic
+   English.
+
+GLOBAL DIRECTORY HIERARCHY RULE
+-------------------------------
+Never create single-child nested directories anywhere in the repository
+(.github/, Docs/, IyanZign/, Core/, Scripts/). Every parent directory must
+contain direct top-level files alongside its subdirectories so hosting
+interfaces never collapse folder paths such as .github/workflows or
+Docs/assets. Never create a directory whose only child is another directory.
+Continuous integration enforces this rule on every pull request.
+
+MODULE INTEGRATION RULE
+-----------------------
+When integrating a core engine from an external source: preserve the proven
+native module layout and architecture intact; sanitize every identifier,
+string, and piece of branding into IyanZign (IyanZign* type prefixes,
+com.iyanzign.app, iyanzign://, group.com.iyanzign.app) without breaking
+working runtime paths; verify every path and boundary still resolves; record
+the integration in CHANGELOG.md and Docs/ARCHITECTURE.md.
+
+ZERO-FOOTPRINT RULE
+-------------------
+Strict, idiomatic English only. Zero external project names apart from the
+Apple platforms, language, and toolchain this product targets. Zero upstream
+fork mentions: never reference the origin, lineage, or provenance of
+integrated code. Zero automated-tool attribution in commits, comments,
+documentation, or release notes.
+
+SWIFT 6 AND STRICT CONCURRENCY
+------------------------------
+- Compile in the Swift 6 language mode with SWIFT_STRICT_CONCURRENCY=complete.
+- Prefer value types, actors, and structured concurrency.
+- Isolate user interface state with @MainActor; isolate shared mutable state
+  in actors.
+- No Task.detached, no synchronous dispatch barriers, no nonisolated(unsafe)
+  without a trailing justification comment.
+- Every value crossing an isolation boundary is Sendable; no global mutable
+  state.
+
+TESTING
+-------
+Every behavioral change ships with tests. New code carries at least eighty
+percent line coverage. Tests run on an iOS simulator and on macOS in
+continuous integration and never touch the network, the keychain, or real
+user data.
+
+PULL REQUESTS AND CONTINUOUS INTEGRATION
+----------------------------------------
+Work on a feature branch, never directly on main. Fill in every section of the
+pull request template. Required checks: governance, lint, iOS build, macOS
+build, tests. The auto-merge label enables automatic squash-merge once every
+required check is green.
+
+RELEASES
+--------
+VERSION holds the semantic version MAJOR.MINOR.PATCH and is the single source
+of truth for every build. Pushing the tag v<VERSION> runs the stable pipeline:
+archive, export, Scripts/validate_ipa.py, SHA256SUMS, generated release notes,
+and the GitHub Release. The release-verify pipeline independently re-validates
+every published release. CHANGELOG.md gains a ## [<VERSION>] section before
+the tag is pushed.
+
+SECURITY
+--------
+Never commit secrets, certificates, provisioning profiles, or keystores.
+Report vulnerabilities according to SECURITY.md. Dependency updates arrive
+through the automated dependency workflow and are reviewed like any other
+pull request.
+
+DOCUMENTATION
+-------------
+Keep README.md, Docs/ARCHITECTURE.md, Docs/INSTALLATION.md, and CHANGELOG.md
+current with every change that alters behavior. Documentation is published
+from the Docs/ directory to the project site.

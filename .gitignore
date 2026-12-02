@@ -1,0 +1,123 @@
+# Ignore rules for IyanZign. Never commit build products, credentials,
+# per-user state, or editor scratch files.
+
+# ---------------------------------------------------------------------------
+# macOS
+# ---------------------------------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Icon?
+
+# ---------------------------------------------------------------------------
+# Xcode and Apple toolchain
+# ---------------------------------------------------------------------------
+build/
+BuildProducts/
+DerivedData/
+Index.noindex/
+*.xcuserstate
+*.xcuserdatad/
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.app
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+*.bcsymbolmap
+*.crash
+*.xcresult
+*.trace
+*.log
+
+# Signing material (never commit)
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.certSigningRequest
+*.keychain-db
+Entitlements-*.plist
+ExportOptions.local.plist
+
+# ---------------------------------------------------------------------------
+# Swift Package Manager
+# ---------------------------------------------------------------------------
+.build/
+.swiftpm/
+.swiftpm-xcode/
+Package.resolved.bak
+Packages/
+.checkout/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# ---------------------------------------------------------------------------
+# Tooling caches and generated output
+# ---------------------------------------------------------------------------
+.cache/
+.next/
+out/
+dist/
+tmp/
+.temp/
+
+# ---------------------------------------------------------------------------
+# Editors and IDEs
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+*.sublime-workspace
+*.sublime-project
+
+# ---------------------------------------------------------------------------
+# Secrets and local environment
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.keystore
+secrets/
+*.netrc
+
+# ---------------------------------------------------------------------------
+# Project scratch and local overrides
+# ---------------------------------------------------------------------------
+.local/
+*.local.yml
+*.local.xcconfig

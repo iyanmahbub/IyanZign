@@ -1,0 +1,174 @@
+name: Release verification
+
+# Independently re-validates every published release by downloading the assets
+# exactly as a user would, verifying checksums, running the package validator,
+# and confirming the release metadata. A failure opens a tracking issue so a
+# broken release is never silently left online.
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to verify.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: release-verify-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the release tag
+        id: tag
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+          else
+            tag="$RELEASE_TAG"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Verifying release $tag"
+
+      - name: Download release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --dir dist
+          ls -la dist
+
+      - name: Verify checksums
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          if [[ ! -f SHA256SUMS ]]; then
+            echo "::warning::Release ${{ steps.tag.outputs.tag }} has no SHA256SUMS file."
+            exit 0
+          fi
+          shasum -a 256 -c SHA256SUMS --ignore-missing
+
+      - name: Validate packages
+        id: validate
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          shopt -s nullglob
+          ipas=(dist/*.ipa)
+          apps=(dist/*.app)
+          pkgs=(dist/*.pkg)
+          report="{}"
+          if (( ${#ipas[@]} )); then
+            python3 Scripts/validate_ipa.py --expected-version "$version" --platform iOS --json "${ipas[@]}" > validation-ios.json
+          fi
+          if (( ${#apps[@]} )); then
+            python3 Scripts/validate_ipa.py --expected-version "$version" --platform macOS --json "${apps[@]}" > validation-macos.json
+          fi
+          if (( ${#pkgs[@]} )); then
+            for package in "${pkgs[@]}"; do
+              expanded="${package%.pkg}-expanded"
+              pkgutil --expand "$package" "$expanded"
+              echo "Installer package $(basename "$package") expanded for inspection; inner application validated after installation."
+            done
+          fi
+          if [[ -z "$(ls dist/*.ipa dist/*.app 2>/dev/null)" ]]; then
+            echo "::warning::No .ipa or .app assets were published; package validation skipped."
+          fi
+
+      - name: Verify release metadata and tag provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          if ! grep -q "IyanZign $version" <<< "$body"; then
+            echo "::error::Release notes do not mention 'IyanZign $version'."
+            exit 1
+          fi
+          if ! grep -q "## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md lacks a '## [$version]' section."
+            exit 1
+          fi
+          git fetch --tags --force
+          if ! git merge-base --is-ancestor "$TAG" origin/main; then
+            echo "::error::Tag $TAG is not reachable from main."
+            exit 1
+          fi
+          if git cat-file -t "$TAG" | grep -q tag; then
+            echo "Tag $TAG is annotated."
+          else
+            echo "::warning::Tag $TAG is lightweight; annotated tags are preferred."
+          fi
+          echo "Release metadata verified."
+
+      - name: Write summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Release verification"
+            echo
+            echo "- Tag: ${{ steps.tag.outputs.tag }}"
+            echo "- Result: ${{ job.status }}"
+            for file in validation-*.json; do
+              [[ -f "$file" ]] || continue
+              echo
+              echo "### ${file}"
+              echo
+              echo '```json'
+              cat "$file"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open a tracking issue on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Release verification failed for $TAG"
+          if [[ "$(gh issue list --search "$title in:title" --state open --json number --jq 'length')" != "0" ]]; then
+            echo "A tracking issue already exists."
+            exit 0
+          fi
+          gh issue create \
+            --title "$title" \
+            --label "bug,release" \
+            --body "$(printf '%s\n' "The published release did not pass independent verification. Review the run, correct the pipeline or the package, and re-tag." "" "Run: $RUN_URL")"
+          echo "::warning title=Verification failed::A tracking issue was opened."

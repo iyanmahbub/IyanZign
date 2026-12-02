@@ -1,0 +1,94 @@
+name: Nightly
+
+# Builds both platforms every night with tests enabled so integration problems
+# surface within a day instead of at release time. Products are kept for two
+# weeks for anyone who wants to try the bleeding edge.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  nightly-ios:
+    name: Nightly iOS and iPadOS
+    uses: ./.github/workflows/_reusable-build.yml
+    with:
+      platform: iOS
+      configuration: Debug
+      run-tests: true
+      lint: true
+      upload-artifacts: true
+      artifact-name: nightly
+
+  nightly-macos:
+    name: Nightly macOS
+    uses: ./.github/workflows/_reusable-build.yml
+    with:
+      platform: macOS
+      configuration: Debug
+      run-tests: true
+      lint: false
+      upload-artifacts: true
+      artifact-name: nightly
+
+  summary:
+    name: Summary
+    needs:
+      - nightly-ios
+      - nightly-macos
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+
+      - name: Write summary and open a tracking issue on failure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_RESULT: ${{ needs.nightly-ios.result }}
+          MACOS_RESULT: ${{ needs.nightly-macos.result }}
+          IOS_VERSION: ${{ needs.nightly-ios.outputs.version }}
+          IOS_BUILD: ${{ needs.nightly-ios.outputs.build-number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          status() { [[ "$1" == "success" ]] && echo "passed" || echo "**failed**"; }
+          {
+            echo "## Nightly build summary"
+            echo
+            echo "| Platform | Result |"
+            echo "| --- | --- |"
+            echo "| iOS and iPadOS | $(status "$IOS_RESULT") |"
+            echo "| macOS | $(status "$MACOS_RESULT") |"
+            echo
+            echo "Version $version, build ${IOS_BUILD:-unknown} · [Run]($RUN_URL)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$IOS_RESULT" == "success" && "$MACOS_RESULT" == "success" ]]; then
+            echo "Nightly build passed."
+            exit 0
+          fi
+
+          title="Nightly build failed on $(date -u +%Y-%m-%d)"
+          existing="$(gh issue list --search "$title in:title" --state open --json number --jq 'length')"
+          if [[ "$existing" != "0" ]]; then
+            echo "An open tracking issue already exists for tonight's failure."
+            exit 0
+          fi
+          gh issue create \
+            --title "$title" \
+            --label "bug,ci" \
+            --body "$(printf '%s\n\n' "The nightly build failed. Review the run and fix the regression before the next stable release." "- iOS and iPadOS: $(status "$IOS_RESULT")" "- macOS: $(status "$MACOS_RESULT")" "- Run: $RUN_URL")"
+          echo "::warning title=Nightly failed::A tracking issue was opened."

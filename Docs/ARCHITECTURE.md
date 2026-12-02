@@ -1,0 +1,173 @@
+# IyanZign Architecture
+
+This document describes how IyanZign is structured, the principles that keep
+it small and legible, and the automation that carries a commit from a laptop
+to a verified release. It is the reference for every contributor and for the
+agent-facing standards in `AGENTS.md`.
+
+## Design Principles
+
+1. **One codebase, three platforms.** iPhone, iPad, and Mac are built from the
+   same sources with platform-specific layers kept deliberately thin.
+2. **Correctness by construction.** The Swift 6 language mode with strict
+   concurrency checking is enabled everywhere; isolation mistakes are compile
+   errors, not runtime surprises.
+3. **Proven modules stay intact.** Core engines are integrated with their
+   native layout preserved. Identifiers and branding are sanitized into
+   IyanZign without moving a single runtime path.
+4. **Every release is verified twice.** The release pipeline validates what it
+   exports, and an independent workflow re-validates what was published.
+5. **Zero footprint.** Strict, idiomatic English; no external project names,
+   no upstream fork mentions, no automated-tool attribution.
+
+## Product Identifiers
+
+| Identifier          | Value                    | Purpose                                            |
+| ------------------- | ------------------------ | -------------------------------------------------- |
+| Bundle identifier   | `com.iyanzign.app`       | App identity across iOS, iPadOS, and macOS         |
+| URL scheme          | `iyanzign://`            | Deep links and inter-application routing           |
+| App Group           | `group.com.iyanzign.app` | Shared container for extensions and widgets        |
+| Marketing version   | `VERSION` file           | Single source of truth for `CFBundleShortVersionString` |
+| Build number        | commit count             | `CFBundleVersion`, derived by the build pipeline   |
+
+## Layering
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  IyanZign/   Application layer                                            │
+│  SwiftUI scenes, navigation, feature modules, view models (@MainActor)    │
+├──────────────────────────────────────────────────────────────────────────┤
+│  Core/       Core engine modules                                          │
+│  Integrated engines with native layout preserved; identifiers sanitized   │
+│  into IyanZign; every module boundary exposed as a Swift package target   │
+├──────────────────────────────────────────────────────────────────────────┤
+│  Platform    Swift 6 runtime                                              │
+│  Actors, structured concurrency, App Group container, URL routing         │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+Dependencies point downward only. The application layer depends on `Core/`;
+`Core/` never imports application types. Platform services are reached through
+small protocols so that every layer can be tested in isolation.
+
+## Directory Layout
+
+| Path          | Contents                                                                    |
+| ------------- | --------------------------------------------------------------------------- |
+| `IyanZign/`   | Application targets and feature modules (roadmap step 2)                    |
+| `Core/`       | Mirrored core engine modules plus `.sync-manifest.json` (roadmap step 3)   |
+| `Scripts/`    | Python release tooling: notes, feeds, package validation                    |
+| `Docs/`       | Published documentation site and generated release feeds                    |
+| `.github/`    | Issue templates, pull request template, Dependabot, and workflows           |
+
+Every parent directory holds direct files next to its subdirectories. A
+directory whose only child is another directory is a governance violation and
+fails continuous integration.
+
+## Module Integration
+
+Core engines are synchronized by the `core-sync` workflow:
+
+1. The source is named only through repository variables
+   (`CORE_SOURCE_REPOSITORY`, `CORE_SOURCE_REF`, `CORE_TARGET_DIR`,
+   `CORE_SOURCE_SUBDIR`) and, for private sources, the `CORE_SOURCE_TOKEN`
+   secret. Nothing about the source is written into the repository.
+2. `CORE_IDENTIFIER_MAP_JSON` maps every external identifier to its IyanZign
+   counterpart (`{"OldName": "IyanZignName", ...}`). The mapping is applied to
+   file contents and to path components; binary files are copied untouched.
+3. `Core/.sync-manifest.json` records the mirrored file list and the source
+   revision. Files that disappear from the source are removed; project-owned
+   files are never touched.
+4. The job verifies that the native layout was mirrored one-to-one and that no
+   residual identifier survived. A mismatch fails the run before any change is
+   proposed.
+5. The result is committed with `git commit --no-verify -s` and opened as a
+   pull request for human review.
+
+## Concurrency Model
+
+- The Swift 6 language mode is mandatory; `SWIFT_STRICT_CONCURRENCY` is
+  `complete` for every target.
+- User interface state is isolated to `@MainActor`. Shared mutable state lives
+  in actors. Work is structured: `async`/`await`, child tasks, and task groups.
+- Values crossing isolation boundaries are `Sendable`. Global mutable state is
+  prohibited.
+- `Task.detached`, synchronous dispatch barriers, and `nonisolated(unsafe)`
+  are lint errors unless a trailing comment justifies them.
+
+## Data and Identity
+
+- Shared storage lives in the App Group container
+  (`group.com.iyanzign.app`) so the application, widgets, and extensions read
+  and write the same data.
+- Deep links are routed through `iyanzign://` by a single router in the
+  application layer; no feature parses URLs on its own.
+- The bundle identifier `com.iyanzign.app` is set by the build pipeline and
+  validated in every exported package by `Scripts/validate_ipa.py`.
+
+## Build and Release Pipelines
+
+| Workflow               | Trigger                              | Responsibility                                                            |
+| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
+| `_reusable-build.yml`  | Called by other workflows            | Resolve version and project root, lint, build, test, archive, export, validate, checksum, notarize, upload |
+| `ci.yml`               | Push to `main`, pull request         | Governance (version, changelog, hierarchy, sign-off), iOS and macOS builds with tests |
+| `auto-heal-ci.yml`     | Continuous Integration failed        | Apply automatic formatting and push once, otherwise re-run failed jobs once |
+| `auto-merge-green.yml` | `auto-merge` label, CI success        | Arm platform squash auto-merge when every check is green                 |
+| `nightly.yml`          | Nightly schedule                     | Debug builds with tests for both platforms; tracking issue on failure    |
+| `stable.yml`           | Tag `v<VERSION>`                     | Verify tag and changelog, Release builds, export, validate, notes, checksums, publish |
+| `release-verify.yml`   | Release published                    | Download assets as a user would, verify checksums, validate packages and metadata |
+| `pages.yml`            | Changes under `Docs/`                | Regenerate feeds and deploy the documentation site                       |
+| `core-sync.yml`        | Weekly schedule or manual            | Mirror, sanitize, and verify core engine modules in a pull request       |
+| `maintenance.yml`      | Weekly schedule                      | Labels, invariants, documentation links, health report                   |
+| `cleanup.yml`          | Monthly schedule or manual           | Prune merged branches, old runs, caches, and artifacts                   |
+| `pr-labeler.yml`       | Pull request activity                | Type, area, breaking-change, and size labels                             |
+| `stale.yml`            | Daily schedule                       | Mark and close stale issues and pull requests                           |
+
+### Release Flow
+
+```
+CHANGELOG section + VERSION bump
+        │
+        ▼
+git tag v<VERSION>  ──►  stable.yml
+                           │  verify tag == VERSION, changelog present, reachable from main
+                           │  Release build + tests (iOS, macOS)
+                           │  archive ──► export ──► validate_ipa.py ──► SHA256SUMS ──► notarize (macOS)
+                           │  release_notes.py ──► GitHub Release
+                           ▼
+                    release-verify.yml  ──►  download ──► checksums ──► validate_ipa.py ──► metadata
+                                                  │
+                                                  ▼
+                                   pages.yml regenerates the feeds on the next Docs change
+```
+
+## Validation Contract
+
+`Scripts/validate_ipa.py` is the gate every package must pass:
+
+- exactly one `Payload/IyanZign.app` bundle and no unexpected archive roots;
+- `CFBundleIdentifier` equals `com.iyanzign.app`;
+- `CFBundleShortVersionString` equals `VERSION` and `CFBundleVersion` is numeric;
+- the executable is a Mach-O image for the requested platform, carries a code
+  signature load command in every slice, and meets the minimum OS version;
+- `embedded.mobileprovision` parses, matches the bundle identifier, has not
+  expired, and is not a development profile;
+- `codesign --verify --deep --strict` passes on the build host.
+
+## Testing Strategy
+
+- Unit tests cover every core module; new code carries at least eighty percent
+  line coverage.
+- Integration tests exercise the application layer against in-memory
+  implementations of the platform protocols.
+- Tests run on an iPhone simulator and on macOS in continuous integration and
+  every night, never touching the network, the keychain, or real user data.
+
+## Security Model
+
+- Workflows declare minimum permissions; privileged workflows never execute
+  pull request code.
+- Signing material exists only as encrypted repository secrets, is imported
+  into a temporary keychain, and is deleted when the job ends.
+- Secrets are never logged or written into artifacts.
+- Vulnerability handling follows `SECURITY.md`.

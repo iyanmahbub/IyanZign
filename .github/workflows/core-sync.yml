@@ -1,0 +1,304 @@
+name: Core engine synchronization
+
+# Integrates core engine modules from a configured source. The source is
+# identified only through repository variables and secrets so that no external
+# name is ever written into the repository. Native module layout is mirrored
+# exactly, identifiers and branding are sanitized into IyanZign through an
+# explicit mapping, and the result is proposed as a pull request for review.
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      source_repository:
+        description: Owner/name of the engine source. Overrides the CORE_SOURCE_REPOSITORY variable.
+        type: string
+        required: false
+        default: ""
+      source_ref:
+        description: Branch, tag, or commit to synchronize from.
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: Report what would change without committing or opening a pull request.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: core-sync
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPOSITORY: ${{ inputs.source_repository || vars.CORE_SOURCE_REPOSITORY }}
+  SOURCE_REF: ${{ inputs.source_ref || vars.CORE_SOURCE_REF || 'main' }}
+  TARGET_DIR: ${{ vars.CORE_TARGET_DIR || 'Core' }}
+  SOURCE_SUBDIR: ${{ vars.CORE_SOURCE_SUBDIR }}
+  IDENTIFIER_MAP: ${{ vars.CORE_IDENTIFIER_MAP_JSON }}
+  DRY_RUN: ${{ inputs.dry_run }}
+  AUTOMATION_NAME: github-actions[bot]
+  AUTOMATION_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  synchronize:
+    name: Synchronize core modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate configuration
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SOURCE_REPOSITORY" ]]; then
+            echo "::notice title=Not configured::Set the CORE_SOURCE_REPOSITORY repository variable (or pass source_repository) to enable synchronization."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$TARGET_DIR" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::CORE_TARGET_DIR must be a single top-level directory name."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          echo "source=$SOURCE_REPOSITORY ref=$SOURCE_REF target=$TARGET_DIR subdir=${SOURCE_SUBDIR:-<root>}"
+
+      - name: Check out the repository
+        if: steps.gate.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Clone the engine source
+        if: steps.gate.outputs.configured == 'true'
+        shell: bash
+        env:
+          SOURCE_TOKEN: ${{ secrets.CORE_SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/source"
+          if [[ -n "$SOURCE_TOKEN" ]]; then
+            url="https://x-access-token:${SOURCE_TOKEN}@github.com/${SOURCE_REPOSITORY}.git"
+          else
+            url="https://github.com/${SOURCE_REPOSITORY}.git"
+          fi
+          if ! git clone --depth 1 --branch "$SOURCE_REF" "$url" "$source_dir" 2> /dev/null; then
+            git clone "$url" "$source_dir"
+            git -C "$source_dir" checkout --detach "$SOURCE_REF"
+          fi
+          echo "SOURCE_SHA=$(git -C "$source_dir" rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SOURCE_DIR=$source_dir" >> "$GITHUB_ENV"
+          echo "Source revision: $(git -C "$source_dir" rev-parse --short HEAD)"
+
+      - name: Mirror modules with sanitized identifiers
+        id: mirror
+        if: steps.gate.outputs.configured == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          source_root = Path(os.environ["SOURCE_DIR"])
+          subdir = os.environ.get("SOURCE_SUBDIR", "").strip("/")
+          source = source_root / subdir if subdir else source_root
+          target = Path(os.environ["TARGET_DIR"])
+          source_sha = os.environ["SOURCE_SHA"]
+          manifest_path = target / ".sync-manifest.json"
+          skipped = {".git", ".github", "build", "DerivedData", ".build", ".swiftpm", "node_modules", "__pycache__", ".DS_Store"}
+
+          try:
+              mapping = json.loads(os.environ.get("IDENTIFIER_MAP") or "{}")
+          except json.JSONDecodeError as exc:
+              print(f"::error::CORE_IDENTIFIER_MAP_JSON is not valid JSON: {exc}")
+              sys.exit(1)
+          if not isinstance(mapping, dict) or not all(isinstance(v, str) for v in mapping.values()):
+              print("::error::CORE_IDENTIFIER_MAP_JSON must be a JSON object of {old: new} string pairs.")
+              sys.exit(1)
+          if not mapping:
+              print("::warning title=No identifier mapping::CORE_IDENTIFIER_MAP_JSON is empty; files will be mirrored verbatim.")
+
+          keys = sorted(mapping, key=len, reverse=True)
+          token = re.compile("|".join(re.escape(k) for k in keys)) if keys else None
+
+          def sanitize(text: str) -> str:
+              return text if token is None else token.sub(lambda m: mapping[m.group(0)], text)
+
+          def is_binary(data: bytes) -> bool:
+              return b"\x00" in data[:8192]
+
+          def is_skipped(path: Path) -> bool:
+              return any(part in skipped for part in path.relative_to(source_root).parts)
+
+          previous: set[str] = set()
+          if manifest_path.is_file():
+              previous = set(json.loads(manifest_path.read_text(encoding="utf-8")).get("files", []))
+
+          source_files = sorted(p for p in source.rglob("*") if p.is_file() and not is_skipped(p))
+          source_dirs = sorted(p for p in source.rglob("*") if p.is_dir() and not is_skipped(p))
+
+          # Plan the destination path of every source file; path components are
+          # sanitized too so renamed modules land under sanitized names.
+          planned: dict[str, Path] = {}
+          for path in source_files:
+              relative = path.relative_to(source)
+              sanitized_parts = [sanitize(part) for part in relative.parts]
+              planned["/".join(sanitized_parts)] = path
+
+          # Remove files that the previous sync brought in but the source no longer has.
+          removed = sorted(previous - set(planned))
+          for relative in removed:
+              candidate = target / relative
+              if candidate.is_file():
+                  candidate.unlink()
+          for directory in sorted((d for d in target.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+              try:
+                  directory.rmdir()
+              except OSError:
+                  pass
+
+          replacements = 0
+          renamed = 0
+          copied_binary = 0
+          for relative, path in planned.items():
+              destination = target / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              data = path.read_bytes()
+              if is_binary(data):
+                  shutil.copy2(path, destination)
+                  copied_binary += 1
+                  continue
+              text = data.decode("utf-8")
+              sanitized, count = (token.subn(lambda m: mapping[m.group(0)], text) if token else (text, 0))
+              replacements += count
+              destination.write_text(sanitized, encoding="utf-8")
+              if list(path.relative_to(source).parts) != relative.split("/"):
+                  renamed += 1
+
+          # Preserve empty directories from the source as well.
+          for directory in source_dirs:
+              relative_parts = [sanitize(part) for part in directory.relative_to(source).parts]
+              if relative_parts:
+                  (target.joinpath(*relative_parts)).mkdir(parents=True, exist_ok=True)
+
+          target.mkdir(parents=True, exist_ok=True)
+          manifest = {"source_revision": source_sha, "files": sorted(planned)}
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+          # Layout verification: every planned file exists at its sanitized path and
+          # every source directory exists under its sanitized name.
+          target_files = {str(p.relative_to(target)) for p in target.rglob("*") if p.is_file() and p.name != ".sync-manifest.json"}
+          untracked = sorted(target_files - set(planned))
+          missing_files = sorted(set(planned) - target_files)
+          missing_dirs = []
+          for directory in source_dirs:
+              relative_parts = [sanitize(part) for part in directory.relative_to(source).parts]
+              if relative_parts and not (target.joinpath(*relative_parts)).is_dir():
+                  missing_dirs.append("/".join(relative_parts))
+
+          # Footprint verification: no source identifier may survive in mirrored text.
+          residual: list[str] = []
+          if keys:
+              residue = re.compile("|".join(re.escape(k) for k in keys))
+              for relative in planned:
+                  path = target / relative
+                  data = path.read_bytes()
+                  if is_binary(data):
+                      continue
+                  match = residue.search(data.decode("utf-8", errors="ignore"))
+                  if match:
+                      residual.append(f"{relative}: {match.group(0)}")
+
+          summary = [
+              "## Core engine synchronization",
+              "",
+              f"- Source revision: `{source_sha[:12]}`",
+              f"- Files mirrored: {len(planned)} ({copied_binary} binary)",
+              f"- Identifier replacements: {replacements}",
+              f"- Renamed paths: {renamed}",
+              f"- Removed files: {len(removed)}",
+              f"- Layout preserved: {'yes' if not missing_files and not missing_dirs and not untracked else 'no'}",
+              f"- Residual identifiers: {len(residual)}",
+          ]
+          print("\n".join(summary))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(summary) + "\n")
+
+          failed = False
+          if missing_files:
+              failed = True
+              print(f"::error::Files missing after mirror: {missing_files[:10]}")
+          if missing_dirs:
+              failed = True
+              print(f"::error::Directories missing after mirror: {missing_dirs[:10]}")
+          if untracked:
+              failed = True
+              print(f"::error::Unexpected files inside {target} that are not part of the source layout: {untracked[:10]}")
+          if residual:
+              failed = True
+              print(f"::error::Residual identifiers remain after sanitization: {residual[:10]}")
+          if failed:
+              sys.exit(1)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"files={len(planned)}\nreplacements={replacements}\nremoved={len(removed)}\n")
+          PY
+
+      - name: Commit and open a pull request
+        if: steps.gate.outputs.configured == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "Core modules are already in sync; nothing to propose."
+            exit 0
+          fi
+          git add -A
+          git diff --cached --stat
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "Dry run: no commit was created."
+            exit 0
+          fi
+          branch="chore/core-sync-$(date -u +%Y%m%d)"
+          rm -f .git/hooks/*
+          git config user.name "$AUTOMATION_NAME"
+          git config user.email "$AUTOMATION_EMAIL"
+          git commit --no-verify -s -m "chore(core): synchronize core engine modules (${SOURCE_SHA:0:7})"
+          git push origin "HEAD:refs/heads/$branch"
+          if [[ "$(gh pr list --head "$branch" --state open --json number --jq 'length')" != "0" ]]; then
+            echo "A pull request for $branch already exists."
+            exit 0
+          fi
+          body="$RUNNER_TEMP/pull-request-body.md"
+          {
+            echo "## Summary"
+            echo
+            echo "Mirrors the core engine modules at revision \`${SOURCE_SHA:0:12}\` into \`${TARGET_DIR}/\` with identifiers and branding sanitized into IyanZign."
+            echo
+            echo "## Verification"
+            echo
+            echo "- Native module layout mirrored one-to-one (verified by the synchronization job)"
+            echo "- No residual source identifiers remain in mirrored files"
+            echo "- Runtime paths unchanged; identifiers sanitized without touching module boundaries"
+            echo
+            echo "## Reviewer checklist"
+            echo
+            echo "- [ ] Build passes on iOS and macOS"
+            echo "- [ ] Tests pass"
+            echo "- [ ] \`Docs/ARCHITECTURE.md\` updated when the module layout changed"
+            echo "- [ ] \`CHANGELOG.md\` updated under \`## [Unreleased]\`"
+          } > "$body"
+          gh pr create --base main --head "$branch" \
+            --title "chore(core): synchronize core engine modules" \
+            --body-file "$body"

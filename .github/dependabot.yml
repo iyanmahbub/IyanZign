@@ -1,0 +1,59 @@
+# Automated dependency updates for IyanZign.
+#
+# Every update arrives as a pull request labelled `dependencies` and is
+# reviewed against the same checks as any other change.
+
+version: 2
+
+updates:
+  # Workflow and composite actions referenced by the CI/CD pipelines.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: chore(ci)
+      include: scope
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Swift package manifest and resolved file at the repository root.
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - swift
+    commit-message:
+      prefix: build(deps)
+      include: scope
+
+  # Python scripts used for release tooling and feed generation.
+  - package-ecosystem: pip
+    directory: /Scripts
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - scripts
+    commit-message:
+      prefix: build(deps)
+      include: scope

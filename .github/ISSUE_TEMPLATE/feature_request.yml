@@ -1,0 +1,76 @@
+name: Feature request
+description: Propose an enhancement or new capability for IyanZign.
+title: "[Feature]: "
+labels:
+  - enhancement
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing an improvement.
+        Please describe the problem first and the solution second; the clearest
+        requests explain who benefits and why. Write in English only.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What limitation, friction, or gap does this request address?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: The behavior or capability you would like to see, described concretely.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you evaluated and why they fall short.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - iOS
+        - iPadOS
+        - macOS
+        - All platforms
+        - Build or release tooling
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - User interface
+        - Core engine
+        - Data and persistence
+        - Performance
+        - Accessibility
+        - Documentation
+        - Build and release pipeline
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mock-ups, references to behavior in other applications, or related issues.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I have searched existing issues and found no duplicate request.
+          required: true
+        - label: This request is within the scope of a native Apple-platform application.
+          required: true
+        - label: I am willing to help test an implementation.
+          required: false

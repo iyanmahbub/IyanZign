@@ -1,0 +1,209 @@
+name: Stable release
+
+# Publishing a tag named v<VERSION> builds, tests, exports, validates, and
+# publishes a GitHub Release. Nothing is published unless the tag matches the
+# VERSION file, the changelog already documents the version, and every
+# exported package passes validation.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tag, version, and changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and verify the release tag
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+          else
+            tag="$REF_NAME"
+          fi
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$tag' is not of the form vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          if [[ "$tag" != "v$version" ]]; then
+            echo "::error::Tag '$tag' does not match VERSION ($version)"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section; document the release before tagging."
+            exit 1
+          fi
+          git fetch --tags --force
+          if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" > /dev/null; then
+            echo "::error::Tag '$tag' does not exist in the repository."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$tag" origin/main; then
+            echo "::error::Tag '$tag' is not reachable from main; releases are cut from main only."
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag (version $version)."
+
+  build-ios:
+    name: Release iOS and iPadOS
+    needs: verify
+    uses: ./.github/workflows/_reusable-build.yml
+    with:
+      platform: iOS
+      configuration: Release
+      run-tests: true
+      lint: true
+      archive: true
+      export: true
+      export-method: app-store-connect
+      upload-artifacts: true
+      artifact-name: stable-ios
+      fail-on-missing-sources: true
+    secrets: inherit
+
+  build-macos:
+    name: Release macOS
+    needs: verify
+    uses: ./.github/workflows/_reusable-build.yml
+    with:
+      platform: macOS
+      configuration: Release
+      run-tests: true
+      lint: false
+      archive: true
+      export: true
+      export-method: developer-id
+      notarize: true
+      upload-artifacts: true
+      artifact-name: stable-macos
+      fail-on-missing-sources: true
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs:
+      - verify
+      - build-ios
+      - build-macos
+    if: needs.verify.result == 'success' && needs.build-ios.result == 'success' && needs.build-macos.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: stable-*
+          path: dist
+          merge-multiple: false
+
+      - name: Collect packages and symbol files
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          while IFS= read -r -d '' file; do
+            relative="${file#dist/}"
+            case "$relative" in
+              *SHA256SUMS) destination="release/${relative//\//_}" ;;
+              *) destination="release/$(basename "$file")" ;;
+            esac
+            mv "$file" "$destination"
+          done < <(find dist -type f \( -name '*.ipa' -o -name '*.pkg' -o -name '*.zip' -o -name '*.dmg' -o -name 'SHA256SUMS' \) -print0)
+          {
+            echo "files<<EOF"
+            find release -maxdepth 1 -type f -exec basename {} \; | sort
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          ls -la release
+
+      - name: Generate release notes
+        id: notes
+        shell: bash
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2>/dev/null || true)"
+          args=(--version "$VERSION" --to "$TAG" --output release-notes.md --repo "$GITHUB_REPOSITORY")
+          if [[ -n "$previous" ]]; then
+            args+=(--from "$previous")
+          fi
+          python3 Scripts/release_notes.py "${args[@]}"
+          {
+            echo ""
+            echo "### Checksums"
+            echo ""
+            echo '```'
+            cat release/*SHA256SUMS 2>/dev/null || true
+            echo '```'
+          } >> release-notes.md
+          echo "path=release-notes.md" >> "$GITHUB_OUTPUT"
+          head -n 20 release-notes.md
+
+      - name: Create or update the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          NOTES_PATH: ${{ steps.notes.outputs.path }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release/*)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; uploading assets with --clobber."
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" \
+              --title "IyanZign $VERSION" \
+              --notes-file "$NOTES_PATH" \
+              --verify-tag \
+              --latest \
+              "${assets[@]}"
+          fi
+          gh release view "$TAG" --json url --jq .url
