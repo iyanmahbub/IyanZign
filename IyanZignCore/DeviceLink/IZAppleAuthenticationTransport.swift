@@ -10,7 +10,7 @@ import CryptoKit
 import Foundation
 
 extension IZAppleAuthenticationClient {
-    private func post(
+    func post(
         path: String,
         body: [String: Any],
         widgetKey: String,
@@ -36,7 +36,7 @@ extension IZAppleAuthenticationClient {
         return response
     }
 
-    private func send(
+    func send(
         path: String,
         method: String,
         body: [String: Any]?,
@@ -148,7 +148,7 @@ extension IZAppleAuthenticationClient {
         }
     }
 
-    private func makeSession(appleID: String, state: State) throws -> IZAppleSession {
+    func makeSession(appleID: String, state: State) throws -> IZAppleSession {
         let token = state.sessionToken
             ?? state.cookies["myacinfo"]
             ?? ""
@@ -166,7 +166,7 @@ extension IZAppleAuthenticationClient {
         )
     }
 
-    private func trustedPhones(
+    func trustedPhones(
         pendingState: inout PendingState,
         widgetKey: String
     ) async throws -> [IZTrustedPhone]? {
@@ -217,7 +217,7 @@ extension IZAppleAuthenticationClient {
         )
     }
 
-    private func serverProof(in data: Data) -> Data? {
+    func serverProof(in data: Data) -> Data? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let text = object["m2"] as? String else {
             return nil
@@ -225,7 +225,7 @@ extension IZAppleAuthenticationClient {
         return Data(base64Encoded: text)
     }
 
-    private func serviceError(in object: [String: Any]) -> String? {
+    func serviceError(in object: [String: Any]) -> String? {
         for key in ["serviceErrors", "service_errors"] {
             if let errors = object[key] as? [[String: Any]], let first = errors.first {
                 return first["message"] as? String
@@ -234,7 +234,7 @@ extension IZAppleAuthenticationClient {
         return nil
     }
 
-    private func failure(from response: IZHTTPResponse, fallback: String) -> IZError {
+    func failure(from response: IZHTTPResponse, fallback: String) -> IZError {
         let object = (try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]) ?? [:]
         if let errors = object["serviceErrors"] as? [[String: Any]],
            let first = errors.first,
@@ -262,7 +262,7 @@ extension IZAppleAuthenticationClient {
 
     // MARK: - Widget key and hashcash
 
-    private func resolveWidgetKey() async throws -> String {
+    func resolveWidgetKey() async throws -> String {
         if let widgetKey {
             return widgetKey
         }
@@ -301,7 +301,7 @@ extension IZAppleAuthenticationClient {
         return components.queryItems?.first { $0.name == "widgetKey" }?.value
     }
 
-    private func fetchHashcash(widgetKey: String, state: inout State) async throws -> String? {
+    func fetchHashcash(widgetKey: String, state: inout State) async throws -> String? {
         let base = url("signin")
         guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             return nil
