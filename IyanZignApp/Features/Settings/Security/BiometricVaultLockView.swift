@@ -36,7 +36,10 @@ struct BiometricVaultLockView: View {
         Form {
             Section("Vault lock") {
                 Toggle("Require device authentication", isOn: $isEnabled)
-                Text("When enabled, certificates and private keys require Face ID, Touch ID, or the device passcode before they are shown.")
+                Text(
+                    "When enabled, certificates and private keys require Face ID, Touch ID, " +
+                    "or the device passcode before they are shown."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

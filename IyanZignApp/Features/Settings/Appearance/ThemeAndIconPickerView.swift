@@ -65,7 +65,10 @@ struct ThemeAndIconPickerView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Adaptive IyanZign mark")
                             .font(.headline)
-                        Text("Light, Dark, Tinted, Clear, and the complete macOS set are generated from one vector source.")
+                        Text(
+                            "Light, Dark, Tinted, Clear, and the complete macOS set " +
+                            "are generated from one vector source."
+                        )
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

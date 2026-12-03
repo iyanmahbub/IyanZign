@@ -9,7 +9,7 @@ import SwiftUI
 
 struct StatusPillBadge: View {
     let title: String
-    var systemImage: String? = nil
+    var systemImage: String?
     var tint: Color = IZDesign.accent
 
     var body: some View {

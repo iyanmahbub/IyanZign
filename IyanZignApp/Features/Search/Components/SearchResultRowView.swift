@@ -41,6 +41,10 @@ struct SearchResultRowView: View {
 #Preview {
     List {
         SearchResultRowView(title: "IyanZign", subtitle: "Utilities")
-        SearchResultRowView(title: "Community source", subtitle: "example.com", systemImage: "square.stack.3d.down.right")
+        SearchResultRowView(
+            title: "Community source",
+            subtitle: "example.com",
+            systemImage: "square.stack.3d.down.right"
+        )
     }
 }

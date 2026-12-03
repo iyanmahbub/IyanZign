@@ -41,7 +41,11 @@ struct LanguageAndAccessibilityView: View {
             }
             Section("System") {
                 #if os(iOS)
-                Link("Open Accessibility settings", destination: URL(string: UIApplication.openSettingsURLString) ?? URL(fileURLWithPath: "/"))
+                Link(
+                    "Open Accessibility settings",
+                    destination: URL(string: UIApplication.openSettingsURLString)
+                        ?? URL(fileURLWithPath: "/")
+                )
                 #else
                 Text("Open System Settings → Accessibility for VoiceOver, display, and motion options.")
                     .font(.footnote)

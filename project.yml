@@ -88,7 +88,7 @@ targets:
     sources:
       - path: IyanZignApp
         excludes:
-          - "README.md"
+          - "**/README.md"
       - path: Resources
         buildPhase: resources
         excludes:

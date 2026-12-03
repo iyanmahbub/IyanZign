@@ -28,7 +28,10 @@ struct AnisetteFailoverSettingsView: View {
             Section("Failover") {
                 Toggle("Rotate unhealthy endpoints", isOn: $failoverEnabled)
                 LabeledContent("Configured endpoints", value: "\(endpoints.count)")
-                Text("Endpoints that throttle or fail are quarantined briefly while another endpoint serves the request.")
+                Text(
+                    "Endpoints that throttle or fail are quarantined briefly while another " +
+                    "endpoint serves the request."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

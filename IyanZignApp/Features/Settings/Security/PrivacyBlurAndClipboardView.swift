@@ -18,7 +18,11 @@ struct SecurityPrivacySettingsView: View {
         Form {
             Section("Privacy") {
                 Label("Zero telemetry", systemImage: "antenna.radiowaves.left.and.right.slash")
-                Text("IyanZign collects no analytics, advertising identifiers, usage events, crash reports, or diagnostics. Catalogs and packages are fetched only when you ask for them.")
+                Text(
+                    "IyanZign collects no analytics, advertising identifiers, usage events, " +
+                    "crash reports, or diagnostics. Catalogs and packages are fetched only " +
+                    "when you ask for them."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

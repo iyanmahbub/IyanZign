@@ -24,7 +24,10 @@ struct StudioWorkspaceView: View {
                 }
             }
             Section("Pipeline") {
-                Text("Choose a package from the Library to configure identity, entitlements, and injection before signing.")
+                Text(
+                    "Choose a package from the Library to configure identity, entitlements, " +
+                    "and injection before signing."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -26,7 +26,10 @@ struct EntitlementsAndPlistRulesView: View {
             }
             Section("Info.plist") {
                 Toggle("Liquid Glass compatibility key", isOn: $liquidGlassCompatibility)
-                Text("The compatibility key is written only when the destination runtime needs it; existing application metadata is preserved.")
+                Text(
+                    "The compatibility key is written only when the destination runtime " +
+                    "needs it; existing application metadata is preserved."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

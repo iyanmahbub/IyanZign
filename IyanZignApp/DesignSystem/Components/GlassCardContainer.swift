@@ -26,7 +26,10 @@ struct IZBorderedCard: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(IZDesign.cardFill, in: RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous))
+            .background(
+                IZDesign.cardFill,
+                in: RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
                     .strokeBorder(IZDesign.cardStroke, lineWidth: 1)

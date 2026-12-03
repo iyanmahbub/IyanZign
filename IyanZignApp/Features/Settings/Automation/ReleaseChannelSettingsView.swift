@@ -136,7 +136,10 @@ struct PackageIntegrityView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
-                Text("Paste the value from the release SHA256SUMS file. Leave blank to compute a digest for later comparison.")
+                Text(
+                    "Paste the value from the release SHA256SUMS file. Leave blank to compute " +
+                    "a digest for later comparison."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -159,12 +162,18 @@ struct PackageIntegrityView: View {
             if let report = coordinator.lastIntegrityReport {
                 Section("Result") {
                     LabeledContent("File", value: report.fileName)
-                    LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: report.byteCount, countStyle: .file))
+                    LabeledContent(
+                        "Size",
+                        value: ByteCountFormatter.string(fromByteCount: report.byteCount, countStyle: .file)
+                    )
                     Text(report.sha256)
                         .font(.system(.footnote, design: .monospaced))
                         .textSelection(.enabled)
                     if report.expectedSHA256 != nil {
-                        Label(report.matches ? "Match" : "Mismatch", systemImage: report.matches ? "checkmark.seal.fill" : "xmark.seal.fill")
+                        Label(
+                            report.matches ? "Match" : "Mismatch",
+                            systemImage: report.matches ? "checkmark.seal.fill" : "xmark.seal.fill"
+                        )
                             .foregroundStyle(report.matches ? Color.green : Color.red)
                     }
                     Text(report.summary)
@@ -173,7 +182,11 @@ struct PackageIntegrityView: View {
                 }
             }
             Section("Privacy") {
-                Text("The file is read on this device with CryptoKit. Nothing is uploaded. The digest can be compared with the published checksum or saved in a support bundle.")
+                Text(
+                    "The file is read on this device with CryptoKit. Nothing is uploaded. " +
+                    "The digest can be compared with the published checksum or saved in a " +
+                    "support bundle."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

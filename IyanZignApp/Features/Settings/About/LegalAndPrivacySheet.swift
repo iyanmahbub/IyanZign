@@ -166,13 +166,27 @@ struct LegalAndPrivacySheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("License")
                 .font(.title2.weight(.semibold))
-            Text("IyanZign is free software licensed under the GNU General Public License, version 3.0. You may use, study, share, and improve it under those terms. The complete license ships with the application and is available in the project repository.")
+            Text(
+                "IyanZign is free software licensed under the GNU General Public License, " +
+                "version 3.0. You may use, study, share, and improve it under those terms. " +
+                "The complete license ships with the application and is available in the " +
+                "project repository."
+            )
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The software is provided without warranty of any kind, express or implied, including merchantability, fitness for a particular purpose, and noninfringement. You are responsible for complying with the terms of any certificates, provisioning profiles, and catalogs you use.")
+            Text(
+                "The software is provided without warranty of any kind, express or implied, " +
+                "including merchantability, fitness for a particular purpose, and " +
+                "noninfringement. You are responsible for complying with the terms of any " +
+                "certificates, provisioning profiles, and catalogs you use."
+            )
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Link("Read GNU GPL-3.0", destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html") ?? URL(fileURLWithPath: "/"))
+            Link(
+                "Read GNU GPL-3.0",
+                destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")
+                    ?? URL(fileURLWithPath: "/")
+            )
         }
     }
 
@@ -182,13 +196,21 @@ struct LegalAndPrivacySheet: View {
                 .font(.title2.weight(.semibold))
             Label("Zero telemetry", systemImage: "antenna.radiowaves.left.and.right.slash")
                 .font(.headline)
-            Text("IyanZign does not collect analytics, advertising identifiers, usage events, crash reports, or diagnostics. There is no telemetry pipeline and no third-party tracking SDK. Catalogs and packages are fetched only when you ask for them, and package hashing happens locally with CryptoKit.")
+            Text(
+                "IyanZign does not collect analytics, advertising identifiers, usage events, " +
+                "crash reports, or diagnostics. There is no telemetry pipeline and no " +
+                "third-party tracking SDK. Catalogs and packages are fetched only when you " +
+                "ask for them, and package hashing happens locally with CryptoKit."
+            )
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 privacyRow("Certificates and keys", "Stored in the app container and excluded from support bundles.")
                 privacyRow("Feed subscriptions", "Stored locally. Public feeds are contacted directly by your device.")
                 privacyRow("Integrity reports", "Kept locally and included only when you export a support bundle.")
-                privacyRow("Network access", "Used for catalog refreshes, downloads, update checks, and local device features.")
+                privacyRow(
+                    "Network access",
+                    "Used for catalog refreshes, downloads, update checks, and local device features."
+                )
             }
         }
     }
@@ -211,7 +233,12 @@ struct LegalAndPrivacySheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Support bundle")
                 .font(.title2.weight(.semibold))
-            Text("Export an allowlisted diagnostics summary as a ZIP. The archive contains app version, build, channel, OS version, locale, time zone, catalog counts, and integrity reports. Certificates, accounts, private keys, identifiers, network addresses, and package contents are never included.")
+            Text(
+                "Export an allowlisted diagnostics summary as a ZIP. The archive contains " +
+                "app version, build, channel, OS version, locale, time zone, catalog counts, " +
+                "and integrity reports. Certificates, accounts, private keys, identifiers, " +
+                "network addresses, and package contents are never included."
+            )
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 isExporting = true

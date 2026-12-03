@@ -114,7 +114,9 @@ final class AutoRenewalCoordinator {
         defaults: UserDefaults = .standard,
         verifier: PackageIntegrityVerifier = PackageIntegrityVerifier(),
         session: URLSession = .shared,
-        feedURL: URL = URL(string: "https://iyanmahbub.github.io/IyanZign/feeds/releases.json") ?? URL(fileURLWithPath: "/")
+        feedURL: URL = URL(
+            string: "https://iyanmahbub.github.io/IyanZign/feeds/releases.json"
+        ) ?? URL(fileURLWithPath: "/")
     ) {
         self.defaults = defaults
         self.verifier = verifier

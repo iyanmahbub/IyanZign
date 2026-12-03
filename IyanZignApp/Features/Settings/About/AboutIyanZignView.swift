@@ -40,7 +40,10 @@ struct AboutSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     IZSectionHeading("Legal", subtitle: "Free software with no telemetry.")
                     LabeledContent("License", value: "GNU GPL-3.0")
-                    Text("The complete license ships with the application. No analytics, tracking, or advertising identifiers are present.")
+                    Text(
+                        "The complete license ships with the application. No analytics, " +
+                        "tracking, or advertising identifiers are present."
+                    )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

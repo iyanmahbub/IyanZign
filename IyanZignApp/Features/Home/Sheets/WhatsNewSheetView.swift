@@ -47,27 +47,32 @@ struct WhatsNewSheetView: View {
             IZReleaseHighlight(
                 symbol: "arrow.triangle.2.circlepath",
                 title: "Release channels",
-                detail: "Choose Stable, Beta & RC, Nightly, or Development. The coordinator checks the selected channel and schedules renewals."
+                detail: "Choose Stable, Beta & RC, Nightly, or Development. The coordinator " +
+                    "checks the selected channel and schedules renewals."
             ),
             IZReleaseHighlight(
                 symbol: "checkmark.seal",
                 title: "Local integrity verification",
-                detail: "Hash any IPA, DMG, or ZIP with CryptoKit and compare it against the published SHA256SUMS value before installing."
+                detail: "Hash any IPA, DMG, or ZIP with CryptoKit and compare it against the " +
+                    "published SHA256SUMS value before installing."
             ),
             IZReleaseHighlight(
                 symbol: "sparkles.rectangle.stack",
                 title: "A new app icon family",
-                detail: "Light, Dark, Tinted, Clear, and the complete macOS icon set now share one precise geometric mark."
+                detail: "Light, Dark, Tinted, Clear, and the complete macOS icon set now share " +
+                    "one precise geometric mark."
             ),
             IZReleaseHighlight(
                 symbol: "globe",
                 title: "A richer release portal",
-                detail: "Browse 84 catalogs, follow the setup wizard, scan subscription QR codes, and verify downloads in your browser."
+                detail: "Browse 84 catalogs, follow the setup wizard, scan subscription QR codes, " +
+                    "and verify downloads in your browser."
             ),
             IZReleaseHighlight(
                 symbol: "lock.shield",
                 title: "Privacy, plainly stated",
-                detail: "Zero telemetry. Support bundles contain only an allowlisted diagnostics summary and are exported as a ZIP you control."
+                detail: "Zero telemetry. Support bundles contain only an allowlisted diagnostics " +
+                    "summary and are exported as a ZIP you control."
             ),
         ]
     }
