@@ -12,6 +12,37 @@ import Foundation
 import IyanZignCore
 import Observation
 
+/// The one ordering rule for the source list, kept as a pure function so the
+/// model, the interface, and the tests cannot disagree about it.
+enum IZSourceOrdering {
+    /// Pinned sources first, then explicit rank, then insertion order.
+    ///
+    /// A record written before ranks existed carries `rank == nil` and keeps
+    /// its position by `addedAt`, so upgrading never shuffles a user's list.
+    static func ordered(_ sources: [IZSavedSource]) -> [IZSavedSource] {
+        sources.sorted { left, right in
+            if left.isFavorite != right.isFavorite {
+                return left.isFavorite
+            }
+            if let leftRank = left.rank, let rightRank = right.rank {
+                return leftRank < rightRank
+            }
+            if left.rank != nil { return true }
+            if right.rank != nil { return false }
+            return left.addedAt < right.addedAt
+        }
+    }
+
+    /// Re-assign consecutive ranks for a list the user just rearranged.
+    static func ranked(_ sources: [IZSavedSource]) -> [IZSavedSource] {
+        sources.enumerated().map { index, source in
+            var updated = source
+            updated.rank = index
+            return updated
+        }
+    }
+}
+
 /// A source the user added, as it is persisted.
 struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
     /// Stable identifier of the entry.
@@ -26,6 +57,11 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
     var isHidden: Bool
     /// Whether the source is pinned above the other sources.
     var isFavorite: Bool
+    /// Explicit position in the list, assigned when the user reorders.
+    ///
+    /// Older records decode without a rank and fall back to `addedAt`, so the
+    /// stored format stays readable in both directions.
+    var rank: Int?
 
     init(
         id: UUID = UUID(),
@@ -33,7 +69,8 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
         name: String,
         addedAt: Date = Date(),
         isHidden: Bool = false,
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        rank: Int? = nil
     ) {
         self.id = id
         self.url = url
@@ -41,6 +78,7 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
         self.addedAt = addedAt
         self.isHidden = isHidden
         self.isFavorite = isFavorite
+        self.rank = rank
     }
 
     init(from decoder: Decoder) throws {
@@ -51,6 +89,17 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
         addedAt = try container.decode(Date.self, forKey: .addedAt)
         isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        rank = try container.decodeIfPresent(Int.self, forKey: .rank)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case url
+        case name
+        case addedAt
+        case isHidden
+        case isFavorite
+        case rank
     }
 }
 
@@ -82,10 +131,14 @@ private struct IZStarterCatalog: Decodable {
 @MainActor
 @Observable
 final class IZCatalogModel {
+    /// The stored property is named `catalog`, which would shadow the type.
+    /// The alias keeps `IZCatalog` resolvable in every later declaration.
+    typealias Catalog = IZCatalog
+
     /// Sources the user added, in the order they were added.
     private(set) var sources: [IZSavedSource] = []
     /// Merged catalog of everything the sources serve.
-    private(set) var catalog: IZCatalog = .empty
+    private(set) var catalog: IZCatalog = IZCatalog.empty
     /// Whether a fetch is running.
     private(set) var isBusy = false
     /// One-line result of the last operation.
@@ -227,12 +280,32 @@ final class IZCatalogModel {
 
     /// Sources ordered by pin first, then by the user's insertion order.
     var prioritizedSources: [IZSavedSource] {
-        sources.sorted { left, right in
-            if left.isFavorite != right.isFavorite {
-                return left.isFavorite
-            }
-            return left.addedAt < right.addedAt
+        IZSourceOrdering.ordered(sources)
+    }
+
+    /// Assign consecutive ranks from a new display order.
+    ///
+    /// The caller passes the list exactly as the user now sees it. Ranks are
+    /// written for every source and pinned sources keep their pin, so the
+    /// ordering survives a relaunch without depending on insertion time.
+    func reorderSources(_ ordered: [IZSavedSource]) {
+        for ranked in IZSourceOrdering.ranked(ordered) {
+            guard let position = sources.firstIndex(where: { $0.id == ranked.id }) else { continue }
+            sources[position].rank = ranked.rank
         }
+        persist()
+    }
+
+    /// Move sources in the display order, the form SwiftUI's `onMove` supplies.
+    ///
+    /// The move is applied to the visible list only; hidden sources keep their
+    /// identity, so revealing one later places it by its rank.
+    func moveSources(from source: IndexSet, to destination: Int) {
+        var ordered = prioritizedSources
+        ordered.move(fromOffsets: source, toOffset: destination)
+        // Ranks are re-assigned over the whole list, so a move among visible
+        // entries keeps every other entry stable.
+        reorderSources(ordered)
     }
 
     /// Retry one source and rebuild the merged catalog.

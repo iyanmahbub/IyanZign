@@ -136,8 +136,7 @@ struct UpdatesManagementView: View {
         }
     }
 
-    @ViewBuilder
-    private var recentlyUpdatedSection: some View {
+    @ViewBuilder private var recentlyUpdatedSection: some View {
         Section("Recently updated") {
             if updatePreferences.recentUpdates.isEmpty {
                 Text("Completed updates appear here.")

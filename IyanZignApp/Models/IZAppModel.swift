@@ -458,6 +458,16 @@ final class IZAppModel {
 
     // MARK: - Shared state
 
+    /// Last catalog the app observed. Kept on the model so background work
+    /// (self-heal, renewal, widgets) can resolve a bundle identifier without
+    /// reaching into a view's environment.
+    var sharedCatalog: IZCatalog = IZCatalog.empty
+
+    /// Mirror the catalog the screens are showing into the model.
+    func adopt(_ catalog: IZCatalog) {
+        sharedCatalog = catalog
+    }
+
     /// Mirror the state the extensions read.
     func publishSharedState() {
         IZSharedStatePublisher.publish(

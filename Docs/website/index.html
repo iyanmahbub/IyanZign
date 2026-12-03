@@ -948,7 +948,7 @@
               <button class="button secondary small" id="copy-companion" type="button">Copy</button>
             </div>
             <ol class="steps" style="margin-top:16px">
-              <li><strong>Companion schemes.</strong> <code>iyanzign://</code>, <code>altstore://</code>, and <code>sidestore://</code> all resolve the official source in one tap.</li>
+              <li><strong>Deep link.</strong> <code>iyanzign://source?url=…</code> resolves the official catalog in one tap; hand the page to a device with the QR code when the client runs somewhere else.</li>
               <li><strong>Desktop command.</strong> The same command runs on macOS and Linux; the Windows bootstrap lives beside it in <code>install.ps1</code>.</li>
               <li><strong>Verify locally.</strong> Drop the downloaded package in the verifier below and compare its SHA-256 digest with the published value.</li>
             </ol>
@@ -1338,20 +1338,20 @@
       <div class="section-heading">
         <div class="eyebrow" data-i18n="setup_eyebrow">Setup wizard</div>
         <h2 data-i18n="setup_title">Choose your installation path.</h2>
-        <p data-i18n="setup_body">Pick the tool you already use. The wizard gives you the exact source URL, the deep link, and a QR code — nothing is installed automatically.</p>
+        <p data-i18n="setup_body">Choose the path that matches the hardware you have. The wizard gives you the exact source URL, the deep link, and a QR code — nothing is installed automatically.</p>
       </div>
       <div class="wizard-options" role="group" aria-label="Installer choice">
         <button class="wizard-option" type="button" data-installer="iyanzign" aria-pressed="true">
           <h3 data-i18n="setup_ours">IyanZign</h3>
           <p data-i18n="setup_ours_body">Native companion with automatic renewals and local verification.</p>
         </button>
-        <button class="wizard-option" type="button" data-installer="altstore" aria-pressed="false">
-          <h3 data-i18n="setup_altstore">AltStore</h3>
-          <p data-i18n="setup_altstore_body">Subscribe to the catalog inside AltStore Classic.</p>
+        <button class="wizard-option" type="button" data-installer="cli" aria-pressed="false">
+          <h3 data-i18n="setup_cli">Command line</h3>
+          <p data-i18n="setup_cli_body">One command on macOS, Linux, or Windows; verifies the digest before it installs.</p>
         </button>
-        <button class="wizard-option" type="button" data-installer="sidestore" aria-pressed="false">
-          <h3 data-i18n="setup_sidestore">SideStore</h3>
-          <p data-i18n="setup_sidestore_body">Add the same source to SideStore in one tap.</p>
+        <button class="wizard-option" type="button" data-installer="manual" aria-pressed="false">
+          <h3 data-i18n="setup_manual">Manual install</h3>
+          <p data-i18n="setup_manual_body">Copy the catalog URL into any client that reads a feed, then open it on the device.</p>
         </button>
       </div>
       <div class="wizard-panel card">

@@ -43,6 +43,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       channel: ${{ steps.resolve.outputs.channel }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
+      is_latest: ${{ steps.resolve.outputs.is_latest }}
     steps:
       - name: Check out sources
         uses: actions/checkout@v4
@@ -92,11 +93,22 @@ jobs:
               exit 1
             fi
           fi
+          # Rebuilding or re-tagging an older release must not rewrite the
+          # feeds, which describe the newest publishable release. Compare the
+          # candidate against the highest existing tag; equal counts as latest
+          # so a re-run of the current tag still reconciles the feeds.
+          is_latest="true"
+          newest="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          if [[ -n "$newest" && "$newest" != "$tag" && "$newest" > "$tag" ]]; then
+            is_latest="false"
+          fi
+          echo "tag=$tag newest-tag=$newest is-latest=$is_latest"
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "channel=$channel"
             echo "prerelease=$prerelease"
+            echo "is_latest=$is_latest"
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $tag (version $version, channel $channel)."
 
@@ -356,7 +368,7 @@ jobs:
     needs:
       - verify
       - publish
-    if: needs.publish.result == 'success'
+    if: needs.publish.result == 'success' && needs.verify.outputs.is_latest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -391,7 +403,6 @@ jobs:
             echo "Feed metadata already matches the published release."
             exit 0
           fi
-          rm -f .git/hooks/*
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add Docs/feeds

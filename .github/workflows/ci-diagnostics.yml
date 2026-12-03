@@ -80,19 +80,25 @@ jobs:
             echo "No Swift sources present; nothing to repair."
             exit 0
           fi
+          # Only the deterministic style pass may push a commit. A general
+          # formatter rewrites code the author did not ask to change, so it is
+          # reported but never committed by the repair job.
           if ! command -v swiftlint > /dev/null 2>&1; then
             brew install swiftlint
           fi
           swiftlint --fix --quiet --config .swiftlint.yml || true
           if command -v swift-format > /dev/null 2>&1; then
-            find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place || true
+            if ! find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' \
+                -print0 2>/dev/null | xargs -0 swift-format lint --strict > "$RUNNER_TEMP/swift-format.log" 2>&1; then
+              echo "::warning::swift-format reports findings that this job does not rewrite; run it locally."
+              head -n 10 "$RUNNER_TEMP/swift-format.log" || true
+            fi
           fi
           if git diff --quiet; then
             echo "No automatic repairs were possible."
             exit 0
           fi
           git diff --stat
-          rm -f .git/hooks/*
           git config user.name "$AUTOMATION_NAME"
           git config user.email "$AUTOMATION_EMAIL"
           git add -A

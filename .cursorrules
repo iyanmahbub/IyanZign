@@ -18,8 +18,12 @@ IDENTITY
 
 COMMIT PROTOCOL (NON-NEGOTIABLE)
 --------------------------------
-1. Always run `rm -f .git/hooks/*` before committing. The hooks directory must
-   remain empty so no process can append trailers to a commit message.
+1. Never install, and never rely on, a commit hook. Every commit is created with
+   `--no-verify`, so no local hook can append a trailer, a signature, or any other
+   change to a message. The preflight validates every message and rejects trailers
+   after the fact, which is what actually enforces the rule. Do not delete
+   `.git/hooks`: it belongs to the developer, and destroying it silently is not
+   part of this workflow.
 2. Always run `make identity` before committing. It derives user.name and the
    noreply user.email from `git remote get-url origin` (or
    GITHUB_REPOSITORY_OWNER in automation). Never write a username or an email
@@ -32,7 +36,6 @@ COMMIT PROTOCOL (NON-NEGOTIABLE)
    git config user.email "${owner_id:+$owner_id+}$owner@users.noreply.github.com"
 3. Always commit with a structured message, in one command, never with -s,
    --signoff, --trailer, or -t:
-   rm -f .git/hooks/*
    make identity
    git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
    - why it changed

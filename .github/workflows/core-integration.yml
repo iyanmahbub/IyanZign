@@ -271,7 +271,6 @@ jobs:
             exit 0
           fi
           branch="chore/core-integration-$(date -u +%Y%m%d)"
-          rm -f .git/hooks/*
           git config user.name "$AUTOMATION_NAME"
           git config user.email "$AUTOMATION_EMAIL"
           git commit --no-verify -m "chore(core): synchronize core engine modules (${SOURCE_SHA:0:7})"

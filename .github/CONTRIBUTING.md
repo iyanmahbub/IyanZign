@@ -28,8 +28,9 @@ guide is the practical companion to it.
 
 The commit protocol is mandatory and is verified in continuous integration.
 
-1. Run `rm -f .git/hooks/*` before every commit so that no local hook can
-   append anything to a commit message.
+1. Never rely on a commit hook. Every commit is created with `--no-verify`, so
+   no local hook can append anything to a message, and the preflight rejects
+   any trailer after the fact. Leave `.git/hooks` untouched.
 2. Run `make identity` before every commit. It derives `user.name` and the
    noreply `user.email` from `git remote get-url origin` (or
    `GITHUB_REPOSITORY_OWNER` in automation); a username or an address is never
@@ -37,7 +38,6 @@ The commit protocol is mandatory and is verified in continuous integration.
 3. Commit with a structured message in one command:
 
    ```sh
-   rm -f .git/hooks/*
    make identity
    git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
    - why it changed

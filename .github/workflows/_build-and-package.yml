@@ -164,12 +164,22 @@ jobs:
             brew install xcodegen
           fi
           xcodegen version
-          xcodegen generate --spec project.yml
+          # A generation failure is a repository defect, not a toolchain hiccup:
+          # surface the reason as an annotation and keep the log for the upload.
+          if ! xcodegen generate --spec project.yml > "$RUNNER_TEMP/xcodegen.log" 2>&1; then
+            tail -n 20 "$RUNNER_TEMP/xcodegen.log" | while IFS= read -r line; do
+              printf '::error::xcodegen: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done
+            exit 1
+          fi
           ls -d -- *.xcodeproj
+          echo "Generated $(ls -d -- *.xcodeproj | head -n 1) from project.yml."
 
       - name: Resolve version, build number, and project root
         id: meta
         shell: bash
+        env:
+          RELEASE_CHANNEL: ${{ inputs.release-channel }}
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < Config/VERSION)"
@@ -192,6 +202,14 @@ jobs:
             kind="none"
             root=""
           fi
+          channel="${RELEASE_CHANNEL}"
+          if [[ -z "$channel" ]]; then
+            if [[ "$version" == *-* ]]; then
+              channel="$(printf '%s' "$version" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z]+).*/\1/')"
+            else
+              channel="stable"
+            fi
+          fi
           if [[ -n "$VERSION_SUFFIX" ]]; then
             artifact_version="${version%%-*}${VERSION_SUFFIX}"
           else
@@ -202,6 +220,7 @@ jobs:
             echo "marketing=$marketing"
             echo "artifact-version=$artifact_version"
             echo "build-number=$build_number"
+            echo "channel=$channel"
             echo "project-kind=$kind"
             echo "project-root=$root"
           } >> "$GITHUB_OUTPUT"
@@ -317,15 +336,18 @@ jobs:
           set -x
           # Compiler diagnostics are re-emitted as check annotations, which keeps
           # the failure readable without downloading the job log.
+          # GitHub keeps only the first ten annotations a step emits, and the
+          # compiler lines are the ones that matter. Emit them first, then a
+          # short tail for context, so the root cause is never crowded out.
           annotate() {
             local log="$1"
-            tail -n 12 "$log" | while IFS= read -r line; do
-              printf '::error::log tail: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
-            done || true
             { grep -E "error:|failed|Failure|XCTAssert|crash|Crash|exception|Exception" "$log" \
-              | grep -v "warning:" | head -n 20 | while IFS= read -r line; do
+              | grep -v "warning:" | grep -v "^note:" | head -n 8 | while IFS= read -r line; do
                 printf '::error::%s\n' "$(printf '%s' "$line" | cut -c1-900)"
               done; } || true
+            tail -n 2 "$log" | while IFS= read -r line; do
+              printf '::error::log tail: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done || true
           }
           invoke() {
             local log="$RUNNER_TEMP/xcodebuild.log"
@@ -406,29 +428,31 @@ jobs:
         if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         shell: bash
         run: |
-          if [[ -s "$RUNNER_TEMP/build-script.trace" ]]; then
-            tail -n 10 "$RUNNER_TEMP/build-script.trace" | while IFS= read -r line; do
-              printf '::error::trace: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
-            done
-          fi
+          # Compiler diagnostics first: they are the root cause and GitHub keeps
+          # only the first ten annotations of a step.
           if [[ -s "$RUNNER_TEMP/xcodebuild.log" ]]; then
-            tail -n 8 "$RUNNER_TEMP/xcodebuild.log" | while IFS= read -r line; do
-              printf '::error::xcode log: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
-            done
+            { grep -E "error:" "$RUNNER_TEMP/xcodebuild.log" | grep -v "warning:" | head -n 8
+              tail -n 2 "$RUNNER_TEMP/xcodebuild.log"; } \
+              | while IFS= read -r line; do
+                  printf '::error::xcode log: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+                done
           fi
           diagnostics="$RUNNER_TEMP/xcode-diagnostics.log"
           if [[ ! -s "$diagnostics" && -s "$GITHUB_WORKSPACE/xcode-diagnostics.log" ]]; then
             diagnostics="$GITHUB_WORKSPACE/xcode-diagnostics.log"
           fi
-          if [[ ! -s "$diagnostics" ]]; then
-            echo "::error::No Xcode diagnostic file was captured."
-            exit 0
+          if [[ -s "$diagnostics" ]]; then
+            { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason|Test Case|Failure Message):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection|Build script failed" \
+                "$diagnostics" | head -n 4; tail -n 2 "$diagnostics"; } \
+              | while IFS= read -r line; do
+                  printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+                done
           fi
-          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason|Test Case|Failure Message):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection|Build script failed" \
-              "$diagnostics" | head -n 8; tail -n 4 "$diagnostics"; } \
-            | while IFS= read -r line; do
-                printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
-              done
+          if [[ -s "$RUNNER_TEMP/build-script.trace" ]]; then
+            tail -n 2 "$RUNNER_TEMP/build-script.trace" | while IFS= read -r line; do
+              printf '::error::trace: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done
+          fi
 
       - name: Surface crash reports
         if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
@@ -648,6 +672,10 @@ jobs:
             ${{ runner.temp }}/Reports
             ${{ runner.temp }}/DerivedData/Logs
             ~/Library/Logs/DiagnosticReports
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/xcodegen.log
+            ${{ runner.temp }}/xcode-diagnostics.log
+            ${{ runner.temp }}/build-script.trace
           if-no-files-found: ignore
           retention-days: 14
 
@@ -772,8 +800,11 @@ jobs:
           derived="$RUNNER_TEMP/DerivedDataUnsigned"
           if compgen -G "*.xcworkspace" > /dev/null; then
             root_flag=(-workspace "$(ls -d -- *.xcworkspace | head -n 1)")
-          else
+          elif compgen -G "*.xcodeproj" > /dev/null; then
             root_flag=(-project "$(ls -d -- *.xcodeproj | head -n 1)")
+          else
+            echo "::error::No Xcode project or workspace exists after generation; nothing to build."
+            exit 1
           fi
           flags=(-scheme IyanZign -configuration Release -derivedDataPath "$derived"
                  CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
@@ -790,7 +821,16 @@ jobs:
             destination="generic/platform=iOS"
             app_path="$derived/Build/Products/Release-iphoneos/IyanZign.app"
           fi
-          xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
+          # Keep the log so a packaging failure is diagnosable from the run page
+          # even when the log download endpoint is unavailable.
+          log="$RUNNER_TEMP/unsigned-build.log"
+          if ! xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" build > "$log" 2>&1; then
+            { grep -E "error:" "$log" | grep -v "warning:" | head -n 8; tail -n 2 "$log"; } \
+              | while IFS= read -r line; do
+                  printf '::error::build: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+                done
+            exit 1
+          fi
           if [[ ! -d "$app_path" ]]; then
             echo "::error::Expected application not found at $app_path"
             find "$derived/Build/Products" -maxdepth 2 -name '*.app' -print || true
@@ -895,6 +935,17 @@ jobs:
           files="$(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -exec basename {} \; | sort)"
           shasum -a 256 $files > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-failure
+          path: |
+            ${{ runner.temp }}/unsigned-build.log
+            ${{ runner.temp }}/xcodegen.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload unsigned packages
         if: inputs.upload-artifacts

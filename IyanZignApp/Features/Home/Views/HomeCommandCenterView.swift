@@ -55,6 +55,13 @@ struct HomeCommandCenterView: View {
             .padding(.vertical, 16)
         }
         .navigationTitle("Home")
+        .appStoreHeader(
+            updateCount: model.availableUpdates(in: catalog.catalog).count,
+            avatar: nil,
+            accountName: credentials.certificate?.commonName,
+            onUpdates: { model.route = .library },
+            onAccount: { model.route = .settings }
+        )
         .refreshable {
             await model.refresh()
             await catalog.refresh()

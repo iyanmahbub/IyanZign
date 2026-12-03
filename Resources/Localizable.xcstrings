@@ -1,25 +1,726 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Discover" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আবিষ্কার" } } } },
-    "Home" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "হোম" } } } },
-    "Library" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "লাইব্রেরি" } } } },
-    "Certificates" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সার্টিফিকেট" } } } },
-    "Settings" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সেটিংস" } } } },
-    "Search All" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সব খুঁজুন" } } } },
-    "Updates" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আপডেট" } } } },
-    "Signed" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "স্বাক্ষরিত" } } } },
-    "Downloaded" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ডাউনলোড করা" } } } },
-    "Imported" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ইমপোর্ট করা" } } } },
-    "Sources" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "উৎস" } } } },
-    "Update All" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সব আপডেট করুন" } } } },
-    "Recently updated" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সাম্প্রতিক আপডেট" } } } },
-    "Install" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ইনস্টল" } } } },
-    "Download" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ডাউনলোড" } } } },
-    "Cancel" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "বাতিল" } } } },
-    "Retry" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আবার চেষ্টা করুন" } } } },
-    "Appearance" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "চেহারা" } } } },
-    "Language" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ভাষা" } } } }
+  "sourceLanguage": "en",
+  "strings": {
+    "%@: %@": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
+          }
+        }
+      }
+    },
+    "%lld downloads": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldটি ডাউনলোড"
+          }
+        }
+      }
+    },
+    "1 download": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "১টি ডাউনলোড"
+          }
+        }
+      }
+    },
+    "A newly signed copy is installed when the certificate that signed an app expires, is revoked, or is replaced.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কোনো অ্যাপে স্বাক্ষরকারী সনদপত্রের মেয়াদ শেষ হলে, বাতিল হলে বা প্রতিস্থাপিত হলে নতুনভাবে স্বাক্ষরিত একটি কপি ইনস্টল করা হয়।"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "চেহারা"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিল"
+          }
+        }
+      }
+    },
+    "Certificate": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সনদপত্র"
+          }
+        }
+      }
+    },
+    "Certificate health": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সনদপত্রের অবস্থা"
+          }
+        }
+      }
+    },
+    "Certificate health: %@. %@": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সনদপত্রের অবস্থা: %@। %@"
+          }
+        }
+      }
+    },
+    "Certificates": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সার্টিফিকেট"
+          }
+        }
+      }
+    },
+    "Check revocation": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিলকরণ যাচাই করুন"
+          }
+        }
+      }
+    },
+    "Check revocation now": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখনই বাতিলকরণ যাচাই করুন"
+          }
+        }
+      }
+    },
+    "Checked": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "যাচাইকৃত"
+          }
+        }
+      }
+    },
+    "Completed updates appear here.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সম্পন্ন হালনাগাদ এখানে দেখা যাবে।"
+          }
+        }
+      }
+    },
+    "Discover": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আবিষ্কার"
+          }
+        }
+      }
+    },
+    "Download": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ডাউনলোড"
+          }
+        }
+      }
+    },
+    "Downloaded": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ডাউনলোড করা"
+          }
+        }
+      }
+    },
+    "Expired": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "মেয়াদোত্তীর্ণ"
+          }
+        }
+      }
+    },
+    "Expires soon": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "শীঘ্রই মেয়াদ শেষ"
+          }
+        }
+      }
+    },
+    "Expires today": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আজ মেয়াদ শেষ"
+          }
+        }
+      }
+    },
+    "Healthy": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সুস্থ"
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "হোম"
+          }
+        }
+      }
+    },
+    "Import a certificate and profile, or sign in with a Free Apple ID.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "একটি সনদপত্র ও প্রোফাইল আমদানি করুন, অথবা বিনামূল্যের Apple ID দিয়ে সাইন ইন করুন।"
+          }
+        }
+      }
+    },
+    "Imported": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ইমপোর্ট করা"
+          }
+        }
+      }
+    },
+    "Install": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ইনস্টল"
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ভাষা"
+          }
+        }
+      }
+    },
+    "Last failure": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সর্বশেষ ব্যর্থতা"
+          }
+        }
+      }
+    },
+    "Last pass": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সর্বশেষ ধাপ"
+          }
+        }
+      }
+    },
+    "Library": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "লাইব্রেরি"
+          }
+        }
+      }
+    },
+    "Manage identity": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পরিচয় ব্যবস্থাপনা"
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কখনও নয়"
+          }
+        }
+      }
+    },
+    "No signing identity": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কোনো সারিবদ্ধ পরিচয় নেই"
+          }
+        }
+      }
+    },
+    "Not checked": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "যাচাই হয়নি"
+          }
+        }
+      }
+    },
+    "Not verified yet": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখনও যাচাই হয়নি"
+          }
+        }
+      }
+    },
+    "Nothing expires in the next 48 hours.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পরবর্তী ৪৮ ঘণ্টায় কোনো মেয়াদ শেষ হচ্ছে না।"
+          }
+        }
+      }
+    },
+    "Nothing needs repair.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কিছু মেরামতের প্রয়োজন নেই।"
+          }
+        }
+      }
+    },
+    "Open the Library, where each operation can be cancelled": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "লাইব্রেরি খুলুন, যেখানে প্রতিটি কাজ বাতিল করা যায়"
+          }
+        }
+      }
+    },
+    "Opens Settings, where the signing identity and account are managed": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সেটিংস খোলে, যেখানে সারিবদ্ধ পরিচয় ও অ্যাকাউন্ট ব্যবস্থাপনা করা হয়"
+          }
+        }
+      }
+    },
+    "Policy": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নীতি"
+          }
+        }
+      }
+    },
+    "Profile": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্রোফাইল"
+          }
+        }
+      }
+    },
+    "Queued repairs": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অপেক্ষমাণ মেরামত"
+          }
+        }
+      }
+    },
+    "Recently updated": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সাম্প্রতিক আপডেট"
+          }
+        }
+      }
+    },
+    "Reload": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পুনরায় লোড করুন"
+          }
+        }
+      }
+    },
+    "Repair now": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখনই মেরামত করুন"
+          }
+        }
+      }
+    },
+    "Repair revoked or expired signatures": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিল বা মেয়াদোত্তীর্ণ স্বাক্ষর মেরামত করুন"
+          }
+        }
+      }
+    },
+    "Repair revoked or expired signatures automatically": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিল বা মেয়াদোত্তীর্ণ স্বাক্ষর স্বয়ংক্রিয়ভাবে মেরামত করুন"
+          }
+        }
+      }
+    },
+    "Responder": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "উত্তরদাতা"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আবার চেষ্টা করুন"
+          }
+        }
+      }
+    },
+    "Revocation": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিলকরণ"
+          }
+        }
+      }
+    },
+    "Revocation not verified": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাতিলকরণ যাচাই হয়নি"
+          }
+        }
+      }
+    },
+    "Search All": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সব খুঁজুন"
+          }
+        }
+      }
+    },
+    "Search applications, sources, the library, and certificates": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অ্যাপ্লিকেশন, সোর্স, লাইব্রেরি ও সনদপত্র অনুসন্ধান করুন"
+          }
+        }
+      }
+    },
+    "Self-heal": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মেরামত"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সেটিংস"
+          }
+        }
+      }
+    },
+    "Settings and account": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সেটিংস ও অ্যাকাউন্ট"
+          }
+        }
+      }
+    },
+    "Shows installed applications with a newer version": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নতুন সংস্করণসহ ইনস্টল করা অ্যাপ্লিকেশন দেখায়"
+          }
+        }
+      }
+    },
+    "Signed": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বাক্ষরিত"
+          }
+        }
+      }
+    },
+    "Signing %lld apps": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldটি অ্যাপ স্বাক্ষরিত হচ্ছে"
+          }
+        }
+      }
+    },
+    "Signing 1 app": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "১টি অ্যাপ স্বাক্ষরিত হচ্ছে"
+          }
+        }
+      }
+    },
+    "Sources": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "উৎস"
+          }
+        }
+      }
+    },
+    "State": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অবস্থা"
+          }
+        }
+      }
+    },
+    "The original package is gone and the release is no longer in the catalog.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "মূল প্যাকেজটি আর নেই এবং রিলিজটি আর ক্যাটালগে নেই।"
+          }
+        }
+      }
+    },
+    "The original packages are no longer on this device.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "মূল প্যাকেজগুলো আর এই ডিভাইসে নেই।"
+          }
+        }
+      }
+    },
+    "The package could not be queued for renewal.": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্যাকেজটি নবায়নের জন্য সারিবদ্ধ করা যায়নি।"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অজানা"
+          }
+        }
+      }
+    },
+    "Update All": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সব আপডেট করুন"
+          }
+        }
+      }
+    },
+    "Updates": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপডেট"
+          }
+        }
+      }
+    },
+    "Updates available: %lld": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldটি হালনাগাদ পাওয়া গেছে"
+          }
+        }
+      }
+    },
+    "Valid": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বৈধ"
+          }
+        }
+      }
+    },
+    "Validity windows": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বৈধতার সময়কাল"
+          }
+        }
+      }
+    },
+    "Will re-sign the stored package": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সংরক্ষিত প্যাকেজটি পুনরায় স্বাক্ষরিত হবে"
+          }
+        }
+      }
+    },
+    "Will redownload the release": {
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "রিলিজটি পুনরায় ডাউনলোড করা হবে"
+          }
+        }
+      }
+    }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

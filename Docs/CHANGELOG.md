@@ -4,6 +4,19 @@ All notable changes to **IyanZign** will be documented in this file.
 
 ## [Unreleased]
 
+- Added a certificate health summary: a four-state verdict derived from certificate expiry, revocation, and profile expiry, drawn as labelled rings on the Certificates screen, in Settings, and on a dedicated health screen.
+- Added the top-right update indicator and account avatar to the primary destinations, plus a floating progress pill that reports queued, downloading, and signing work from any screen.
+- Added self-heal: a revoked, expired, or replaced signing identity now triggers re-signing of the affected applications from the stored package, or a redownload of the same release when the package is gone, with a visible schedule and a manual run.
+- Restyled Settings with coloured SF Symbol tiles and an accessible label per row, and expanded the string catalog from 19 to 72 keys with Bengali translations.
+- Replaced destructive git-hook deletion with a non-destructive policy: commits use `--no-verify`, every message is validated by the preflight, and the hooks directory is reported and never modified.
+- Moved the YAML check onto a real parser when one is available (PyYAML or js-yaml), so indentation and duplicate-key defects fail the preflight instead of passing a structural scan.
+- Made tag builds diagnosable: compiler errors are annotated before log tails, the Xcode project generation is checked and reported, and build logs upload when a job fails.
+- Added a preflight check that every workflow `steps` and `needs` output reference has a producer, after it found the signed build never writing the channel it later reads.
+- Added explicit source ordering: the source list can be rearranged, the order is stored as a rank that survives relaunch, and records written before ranks existed keep their insertion order.
+- Added `Scripts/artifact_naming.py` and a preflight check that keep the tag, the marketing version, and the channel suffixes (`-Dev-N`, `-Nightly-YYYY.MM.DD`) in one spelling.
+- Gated feed synchronization on the published release being the newest tag, and made the feed generator withhold any release without an installable `.ipa` and a SHA-256 digest.
+- Made release promotion refuse to create a tag until the corresponding GitHub release exists and every asset carries a digest.
+
 ## [1.0.0-beta.1] - 2026-12-02
 - Added the generated icon family: Light, Dark, Tinted monochrome, Clear, and the full macOS set, plus the portal PWA icons.
 - Added a five-stage release train with build-once promotion of the exact signed package, rollback to any prior tag, workflow-dispatch dry runs, and a native macOS build beside every iOS build.

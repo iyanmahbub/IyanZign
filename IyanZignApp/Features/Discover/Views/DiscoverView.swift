@@ -15,6 +15,8 @@ struct IZDiscoverView: View {
     private var catalog
     @Environment(IZAppModel.self)
     private var model
+    @Environment(IZCredentialModel.self)
+    private var credentials
     @State private var query = ""
     @State private var isEditingOrder = false
     @State private var sort: IZDiscoverSort = .recentlyUpdated
@@ -77,6 +79,13 @@ struct IZDiscoverView: View {
                 }
             }
         }
+        .appStoreHeader(
+            updateCount: model.availableUpdates(in: catalog.catalog).count,
+            avatar: nil,
+            accountName: credentials.certificate?.commonName,
+            onUpdates: { model.route = .library },
+            onAccount: { model.route = .settings }
+        )
         .sheet(isPresented: $isEditingOrder) {
             IZDiscoverOrderEditor(order: $storedOrder)
         }
@@ -226,9 +235,13 @@ struct IZDiscoverView: View {
         case .recentlyUpdated:
             return catalog.visibleEntries
         case .name:
-            return catalog.visibleEntries.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+            return catalog.visibleEntries.sorted {
+                $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending
+            }
         case .source:
-            return catalog.visibleEntries.sorted { $0.app.source.name.localizedStandardCompare($1.app.source.name) == .orderedAscending }
+            return catalog.visibleEntries.sorted {
+                $0.app.source.name.localizedStandardCompare($1.app.source.name) == .orderedAscending
+            }
         }
     }
 

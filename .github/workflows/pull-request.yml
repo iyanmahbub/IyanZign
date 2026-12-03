@@ -151,16 +151,14 @@ jobs:
           print(f"{len(files)} YAML files parsed successfully.")
           PY
 
-      - name: Confirm the hooks directory contains no active hooks
+      - name: Report the state of local commit hooks
         run: |
           set -euo pipefail
+          # A checkout in continuous integration never carries developer hooks,
+          # and repository policy no longer deletes them. The step documents
+          # the state and never mutates it.
           active="$(find .git/hooks -maxdepth 1 -type f ! -name '*.sample' 2>/dev/null | wc -l | tr -d ' ')"
-          if [[ "$active" != "0" ]]; then
-            echo "::error::Active git hooks are not permitted in this repository."
-            find .git/hooks -maxdepth 1 -type f ! -name '*.sample' -print
-            exit 1
-          fi
-          echo "No active git hooks present."
+          echo "Local commit hooks: $active. Commits use --no-verify; messages are validated by the preflight."
 
       - name: Run the preflight suite
         shell: bash
@@ -231,7 +229,6 @@ jobs:
           # holder, and the commit address with it.
           python3 Scripts/rebrand_repo.py ${arguments[@]+"${arguments[@]}"}
           python3 Scripts/preflight_check.py --only document_links,footprint,identity
-          rm -f .git/hooks/*
           git config user.name "$AUTOMATION_NAME"
           git config user.email "$AUTOMATION_EMAIL"
           git add -A

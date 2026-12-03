@@ -193,8 +193,7 @@ struct UnifiedSearchPanel: View {
             && matchingCertificates.isEmpty
     }
 
-    @ViewBuilder
-    private var applicationSection: some View {
+    @ViewBuilder private var applicationSection: some View {
         if !matchingEntries.isEmpty {
             Section("Applications") {
                 ForEach(matchingEntries) { entry in
@@ -215,8 +214,7 @@ struct UnifiedSearchPanel: View {
         }
     }
 
-    @ViewBuilder
-    private var sourceSection: some View {
+    @ViewBuilder private var sourceSection: some View {
         if !matchingSources.isEmpty {
             Section("Sources") {
                 ForEach(matchingSources) {
@@ -236,8 +234,7 @@ struct UnifiedSearchPanel: View {
         }
     }
 
-    @ViewBuilder
-    private var librarySection: some View {
+    @ViewBuilder private var librarySection: some View {
         if !matchingLibrary.isEmpty || !matchingLibraries.isEmpty {
             Section("Library") {
                 ForEach(matchingLibrary) { app in
@@ -262,8 +259,7 @@ struct UnifiedSearchPanel: View {
         }
     }
 
-    @ViewBuilder
-    private var certificateSection: some View {
+    @ViewBuilder private var certificateSection: some View {
         if !matchingCertificates.isEmpty {
             Section("Certificates") {
                 ForEach(matchingCertificates, id: \.title) { result in

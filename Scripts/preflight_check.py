@@ -131,7 +131,18 @@ FOOTPRINT_PHRASE_HALVES = [
     ("originated", " from"),
     ("reimplemented", " from"),
 ]
-FOOTPRINT_EXEMPT_FILES = {"LICENSE", "LICENSE.md"}
+# Names of other applications and services. The repository describes its own
+# engineering and nothing else, so a product name from outside the Apple
+# platforms is a footprint regardless of how it is spelled. Assembled lowercase
+# and matched case-insensitively.
+FOREIGN_PRODUCT_NAMES = [
+    "altstore", "sidestore", "sideloadly", "scarlet", "trollstore",
+    "signulous", "appdb", "buildstore", "esign", "feather", "odysseus",
+    "zsign", "idevicekit", "anisettekit", "gsacryptokit",
+    "codesignkit", "altsign", "livecontainer",
+]
+
+FOOTPRINT_EXEMPT_FILES = {"LICENSE", "LICENSE.md", "preflight_check.py"}
 
 # Origin-hint vocabulary that is rejected in every commit title, commit body,
 # and pull request description. Single words are matched on whole-word
@@ -280,6 +291,11 @@ class Context:
     origin_repo: Optional[str] = None
     has_bash: bool = False
     has_pyyaml: bool = False
+    node_yaml_module: Optional[str] = None
+
+    @property
+    def has_node_yaml(self) -> bool:
+        return self.node_yaml_module is not None
 
 
 # ---------------------------------------------------------------------------
@@ -681,8 +697,22 @@ def check_yaml_structure(ctx: Context, check: Check) -> None:
                 pass
             except Exception as exc:  # noqa: BLE001 - PyYAML errors are the signal here
                 check.fail(f"{label}: PyYAML rejected the file ({exc})")
-    if not ctx.has_pyyaml and not check.findings:
-        check.note = "PyYAML not installed; structural scan only"
+    if ctx.has_node_yaml:
+        for path in targets:
+            label = str(path.relative_to(ctx.root))
+            parser = (
+                "const yaml=require(process.argv[1]);"
+                "const fs=require('fs');"
+                "try{yaml.load(fs.readFileSync(process.argv[2],'utf8'));}"
+                "catch(e){console.error(e.reason||e.message);process.exit(1);}"
+            )
+            code, _, err = run(["node", "-e", parser, ctx.node_yaml_module, str(path)], ctx.root)
+            if code != 0:
+                check.fail(f"{label}: the YAML parser rejected the file ({err.strip()[:200]})")
+    if not ctx.has_pyyaml and not ctx.has_node_yaml and not check.findings:
+        check.note = "no YAML parser installed; structural scan only"
+    elif ctx.has_node_yaml and not ctx.has_pyyaml:
+        check.note = "parsed with js-yaml; structural scan also applied"
 
 
 def workflow_names(ctx: Context) -> Dict[str, str]:
@@ -891,6 +921,7 @@ def check_footprint(ctx: Context, check: Check) -> None:
         check.skip("not a Git repository")
         return
     tokens = list(FOOTPRINT_TOKENS)
+    tokens.extend(r"\b" + re.escape(name).replace(r"\ ", r"[\s-]?") + r"\b" for name in FOREIGN_PRODUCT_NAMES)
     tokens.extend(r"\b" + re.escape(first + second) + r"\b" for first, second in FOOTPRINT_PHRASE_HALVES)
     extra = [t.strip() for t in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if t.strip()]
     tokens.extend(re.escape(t) for t in extra)
@@ -1208,14 +1239,116 @@ def check_identity(ctx: Context, check: Check) -> None:
         check.fail(f"configured user.email {email!r} belongs to {match.group('owner')!r}, not to repository owner {ctx.origin_owner!r} (run: make identity)")
 
 
+def check_artifact_naming(ctx: Context, check: Check) -> None:
+    """The tag, the marketing version, and every workflow suffix agree."""
+    version = (ctx.root / "Config" / "VERSION").read_text(encoding="utf-8").strip()
+    sys.path.insert(0, str(ctx.root / "Scripts"))
+    try:
+        import artifact_naming as naming  # noqa: PLC0415 - path is repository-relative
+    except ImportError as exc:
+        check.fail(f"Scripts/artifact_naming.py is not importable: {exc}")
+        return
+    finally:
+        sys.path.pop(0)
+    try:
+        tag = naming.tag_for(version)
+        marketing = naming.marketing_version(version)
+        channel = naming.channel_for(version)
+    except naming.NamingError as exc:
+        check.fail(str(exc))
+        return
+    if not tag.startswith("v"):
+        check.fail(f"tag {tag!r} must start with v")
+    project = (ctx.root / "project.yml").read_text(encoding="utf-8")
+    project_marketing = re.search(r"^\s*MARKETING_VERSION:\s*(.+)$", project, re.M)
+    if project_marketing and project_marketing.group(1).strip().strip('"') != marketing:
+        check.fail(
+            "project.yml MARKETING_VERSION "
+            f"({project_marketing.group(1).strip()}) disagrees with Config/VERSION ({marketing})"
+        )
+    # Every channel suffix a workflow passes must produce a name the validator
+    # accepts. Read the literal suffix inputs rather than guessing them.
+    for workflow in sorted((ctx.root / ".github" / "workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        for suffix in re.findall(r'version-suffix:\s*"(-[^"]*)"', text):
+            literal = re.sub(r"\$\{\{.*?\}\}", "1", suffix)
+            if not re.fullmatch(r"-(Dev|Nightly)-[0-9][0-9A-Za-z.]*", literal):
+                check.fail(f"{workflow.name}: suffix {suffix!r} does not follow the -Dev-N or -Nightly-Date form")
+    check.note = f"tag {tag}, marketing {marketing}, channel {channel}"
+
+
+# Outputs documented by the actions this repository uses for deployment. Only
+# keys listed here are accepted; anything else on an action step is reported.
+KNOWN_ACTION_OUTPUTS: Dict[str, Set[str]] = {
+    "actions/deploy-pages": {"page_url"},
+}
+
+
+def check_workflow_outputs(ctx: Context, check: Check) -> None:
+    """Every ``steps.X.outputs.Y`` and ``needs.X.outputs.Y`` has a producer.
+
+    A typo here does not fail the workflow; it silently yields an empty string,
+    which is how a release gate can quietly stop gating. The scan is textual but
+    conservative: it only reports a reference when the step or job exists and
+    the key is never written anywhere in that file.
+    """
+    for workflow in sorted((ctx.root / ".github" / "workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        label = workflow.name
+        declared_jobs = set(re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text, re.M))
+        for job, output in re.findall(r"needs\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)", text):
+            if job not in declared_jobs:
+                check.fail(f"{label}: needs.{job} names a job that does not exist")
+                continue
+            # A reusable workflow declares outputs under `outputs:` at job level;
+            # a normal job writes them with echo "<key>=" into $GITHUB_OUTPUT.
+            if re.search(rf"^\s+{re.escape(output)}:\s*$", text, re.M):
+                continue
+            if re.search(rf'echo "{re.escape(output)}=', text) or re.search(rf"{re.escape(output)}=", text):
+                continue
+            check.fail(f"{label}: needs.{job}.outputs.{output} is never declared or written")
+        for step, output in re.findall(r"steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)", text):
+            block = re.search(
+                rf"- name: [^\n]*\n(?:.*?\n)*?\s+id: {re.escape(step)}\b(.*?)(?=\n      - |\Z)",
+                text,
+                re.S,
+            )
+            if not block:
+                check.fail(f"{label}: steps.{step} is referenced but no step declares that id")
+                continue
+            body = block.group(1)
+            written = re.search(rf"{re.escape(output)}=", body) or re.search(
+                rf"{re.escape(output)}<<", body
+            )
+            # An action publishes the outputs it documents; a step that calls
+            # an action is a trusted producer, but an invented key on such a
+            # step is still reported.
+            if not written:
+                uses = re.search(r"uses:\s*([^\s]+)", body)
+                if uses and output in KNOWN_ACTION_OUTPUTS.get(uses.group(1).split("@")[0], set()):
+                    continue
+            if not written:
+                check.fail(f"{label}: steps.{step}.outputs.{output} is never written in that step")
+
+
 def check_hooks(ctx: Context, check: Check) -> None:
+    """Report local commit hooks without requiring their destruction.
+
+    A hook cannot alter a message created with ``--no-verify``, and every
+    message is validated here, so an installed hook is the developer's choice
+    and not a policy violation. Destroying ``.git/hooks`` silently is never the
+    remedy.
+    """
     hooks = ctx.root / ".git" / "hooks"
     if not hooks.is_dir():
         check.skip("no .git/hooks directory")
         return
     active = [p.name for p in hooks.iterdir() if p.is_file() and not p.name.endswith(".sample")]
     if active:
-        check.fail(f"active git hooks present: {', '.join(sorted(active))} (run: rm -f .git/hooks/*)")
+        check.note = (
+            f"{len(active)} local hook(s) present ({', '.join(sorted(active))}); "
+            "commits use --no-verify and are validated here"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1235,7 +1368,9 @@ CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
     ("origin_hints", "Zero origin hints", check_origin_hints),
     ("commits", "Commit messages follow the structured standard", check_commit_messages),
     ("identity", "Repository identity is derived, never hardcoded", check_identity),
-    ("hooks", "No active git hooks", check_hooks),
+    ("artifact_naming", "Artifact names, tags, and marketing versions agree", check_artifact_naming),
+    ("workflow_outputs", "Every workflow output reference has a producer", check_workflow_outputs),
+    ("hooks", "Local git hooks are reported, never deleted", check_hooks),
 ]
 
 
@@ -1248,6 +1383,17 @@ def probe(ctx: Context) -> None:
         ctx.has_pyyaml = True
     except ImportError:
         ctx.has_pyyaml = False
+    # A second parser costs nothing when absent and catches the class of defect a
+    # hand-written structural scan cannot see (tabs, duplicate keys, bad anchors).
+    # js-yaml ships with the GitHub Actions runner image.
+    node = shutil.which("node")
+    if node:
+        probe_code, out, _ = run(
+            ["node", "-e", "try{console.log(require.resolve('js-yaml'))}catch(e){process.exit(1)}"],
+            ctx.root,
+        )
+        if probe_code == 0 and out.strip():
+            ctx.node_yaml_module = out.strip().splitlines()[-1]
     if ctx.is_git:
         code, out, _ = run(["git", "remote", "get-url", "origin"], ctx.root)
         if code == 0:

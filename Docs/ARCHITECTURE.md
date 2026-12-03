@@ -306,6 +306,16 @@ checked-in copies remain repository-agnostic and resolve the slug from `origin`.
 The status badge in `README.md` tracks `pull-request.yml`, the workflow every
 other automation keys on by name.
 
+### Workflow Output Contract
+
+The preflight resolves every `steps.X.outputs.Y` and `needs.X.outputs.Y`
+reference in every workflow. A step must write the key it publishes, either
+with `echo "key=value"` or the multiline `key<<EOF` form; a job that calls a
+reusable workflow may only expose outputs the reusable workflow declares; and a
+step that calls an action may only expose outputs listed for that action. A
+reference without a producer yields an empty string at run time and fails
+silently, so it fails the preflight instead.
+
 ### Repository Identity and Preflight
 
 No workflow hardcodes the hosting identity. Automated commits carry
@@ -364,8 +374,42 @@ git tag v<VERSION>  ──►  release-tag.yml
                  release-attestation.yml  ──►  download ──► checksums ──► validate_ipa.py ──► metadata
                                                   │
                                                   ▼
-                                   pages-deploy.yml regenerates the feeds on the next Docs change
+                     sync-feeds (only when the tag is the newest publishable release)
+                                                  │
+                                                  ▼
+                                   pages-deploy.yml updates the portal from Docs/
 ```
+
+Promotion never rebuilds. `release_train.py promote` refuses to write
+`Config/VERSION` or create a tag until `gh release view` confirms the release
+exists, is not a draft, contains an `.ipa`, and every asset carries a
+`sha256:` digest. `--skip-publish-check` is the only way past that gate and is
+never used by automation.
+
+`Scripts/artifact_naming.py` is the single spelling for names:
+
+| Channel  | Tag                 | Package name                              |
+| -------- | ------------------- | ----------------------------------------- |
+| dev      | `v0.1.0`            | `IyanZign-v0.1.0-Dev-12.ipa`              |
+| nightly  | `v0.1.0`            | `IyanZign-v0.1.0-Nightly-2026.12.03.ipa`  |
+| beta     | `v0.1.0-beta.1`     | `IyanZign-v0.1.0-beta.1.ipa`              |
+| rc       | `v0.1.0-rc.1`       | `IyanZign-v0.1.0-rc.1.ipa`                |
+| stable   | `v0.1.0`            | `IyanZign-v0.1.0.ipa`                     |
+
+The preflight compares the tag, `project.yml`'s `MARKETING_VERSION`, and every
+`version-suffix` a workflow passes against this module, so a name that the
+release train cannot place fails before a build starts.
+
+### Feed Safety
+
+`Scripts/sync_feeds.py` fails closed. A release enters `apps.json`,
+`releases.json`, or `appcast.xml` only when it is published, is not a draft, and
+carries at least one `.ipa` asset with a SHA-256 digest and a download URL.
+Anything else is reported as withheld. When every candidate fails verification
+the script exits non-zero instead of writing a feed that advertises nothing
+installable. Feed synchronization is gated on the tag being the newest
+publishable release, so rebuilding an older tag cannot rewrite what
+subscribers see.
 
 ## Validation Contract
 
@@ -392,6 +436,11 @@ git tag v<VERSION>  ──►  release-tag.yml
   the loopback tunnel (settings, protocol configuration, checksums, packet
   parsing), the healer (stage transitions, mount short-circuit, failure
   mapping), and `.izbackup` sealing (round trip, wrong password, tampering).
+- `IyanZignTests/AppTests/` covers the certificate health verdict (missing,
+  healthy, expiring, expired profile, revoked, unchecked), the remaining-window
+  fraction, and self-heal planning (healthy identity plans nothing, revocation
+  and expiry plan a repair, a cached package is preferred over the catalog, a
+  disabled coordinator plans nothing).
 - Integration tests exercise the application layer against in-memory
   implementations of the platform protocols.
 - Tests run on an iPhone simulator and on macOS in continuous integration and

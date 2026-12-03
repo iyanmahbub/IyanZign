@@ -68,6 +68,14 @@ Every line is written in strict, idiomatic English; every commit follows the str
   </tr>
 </table>
 
+**Reliability, end to end.** Every surface that can fail has a defined recovery:
+
+- **Floating search capsule** with `All`, `Apps`, `Sources`, `Library`, and `Certificates` pills, so a query scopes itself instead of scanning everything.
+- **Pre-flight checks** inspect the package, profile, and entitlements before a single binary is touched; **isolated batches** keep one failure from cancelling its neighbours.
+- **Resumable downloads** continue across interruptions, **storage pre-checks** refuse a job the device cannot finish, and **cache cleanup** reclaims temporary packages after they are no longer needed.
+- **Certificate renewal fallback** re-signs against the next available identity, and **diagnostics redaction** strips account, device, and path details from anything you choose to share.
+- **Release train** publishes the exact artefact once and promotes it through Dev, Nightly, Beta, Release Candidate, and Stable; **multi-appearance icons**, **SBOMs**, and **SLSA provenance** travel with every release.
+
 <details>
 <summary><strong>View All Feature Categories (In-Detail)</strong></summary>
 
@@ -282,7 +290,6 @@ make help       # lists every target
 Every commit follows the protocol defined in [`AGENTS.md`](AGENTS.md): a Conventional Commit title, a blank line, and two to five bullets explaining what changed and why — never a trailer.
 
 ```bash
-rm -f .git/hooks/*
 make identity                                   # user.name and user.email from the origin remote
 git commit --no-verify -m "feat(scope): describe the change" -m "- what changed
 - why it changed

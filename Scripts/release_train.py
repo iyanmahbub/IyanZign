@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import re
 import subprocess
 import sys
@@ -115,6 +116,49 @@ def update_changelog(root: Path, version: str, channel: str, date: str) -> None:
     path.write_text(updated, encoding="utf-8")
 
 
+def verify_published(root: Path, version: str) -> None:
+    """Refuse to promote a release that is not published and verifiable.
+
+    A tag is the input to the release workflow, and a promotion must never
+    describe an artifact that does not exist. Before any tag is created the
+    published release for ``version`` must be visible through ``gh`` and every
+    package asset must carry a digest, so the feeds it drives are installable.
+    """
+    gh = run(["sh", "-c", "command -v gh"], root, check=False)
+    if gh.returncode != 0:
+        raise ReleaseTrainError(
+            "gh is required to verify that the release is published; install it and authenticate first"
+        )
+    tag = f"v{version}"
+    result = run(
+        ["gh", "release", "view", tag, "--json", "tagName,isDraft,isPrerelease,assets"],
+        root,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise ReleaseTrainError(
+            f"no published release exists for {tag}: {detail}. Publish and verify the "
+            "artifact before promoting the train"
+        )
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        raise ReleaseTrainError(f"cannot parse gh release view output for {tag}: {exc}") from exc
+    if payload.get("isDraft"):
+        raise ReleaseTrainError(f"{tag} is still a draft; publish it before promoting")
+    assets = payload.get("assets") or []
+    if not assets:
+        raise ReleaseTrainError(f"{tag} has no published assets")
+    if not any(str(asset.get("name", "")).lower().endswith(".ipa") for asset in assets):
+        raise ReleaseTrainError(f"{tag} has no .ipa asset")
+    for asset in assets:
+        name = str(asset.get("name", ""))
+        if name and not str(asset.get("digest") or "").startswith("sha256:"):
+            raise ReleaseTrainError(f"{tag}: asset {name} has no SHA-256 digest; feeds would be unverifiable")
+    print(f"verified published release {tag} with {len(assets)} asset(s)")
+
+
 def commit_and_tag(root: Path, version: str, channel: str, push: bool) -> None:
     run(["make", "identity"], root)
     run(["git", "add", "Config/VERSION", "Docs/CHANGELOG.md"], root)
@@ -144,7 +188,12 @@ def promote(args: argparse.Namespace, root: Path) -> int:
     date = args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     print(f"promote {current} -> {target} ({args.channel})")
     if args.dry_run:
+        print("dry run: no files, commits, or tags were written")
         return 0
+    # Verification happens before the version file is touched, so a failed
+    # promotion leaves the working tree exactly as it was.
+    if not args.skip_publish_check:
+        verify_published(root, target)
     (root / "Config" / "VERSION").write_text(target + "\n", encoding="utf-8")
     update_changelog(root, target, args.channel, date)
     commit_and_tag(root, target, args.channel, args.push)
@@ -200,6 +249,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     promote_parser.add_argument("--date", default=None, help="Changelog date as YYYY-MM-DD (default: today UTC)")
     promote_parser.add_argument("--push", action="store_true", help="Push the branch and tag after committing")
     promote_parser.add_argument("--dry-run", action="store_true", help="Print the promotion without changing files")
+    promote_parser.add_argument(
+        "--skip-publish-check",
+        action="store_true",
+        help="Create the tag without first verifying that the release is published (unsafe)",
+    )
 
     rollback_parser = subparsers.add_parser("rollback", help="Restore a published tag as the active release")
     rollback_parser.add_argument("--target-version", required=True, help="Tag to restore, for example v1.0.0-beta.1")

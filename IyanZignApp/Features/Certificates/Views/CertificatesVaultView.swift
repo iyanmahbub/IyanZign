@@ -33,6 +33,17 @@ struct IZCertificatesView: View {
     var body: some View {
         Form {
             Section {
+                CertificateHealthCard(
+                    snapshot: .make(
+                        certificate: credentials.certificate,
+                        profile: credentials.profile,
+                        revocation: credentials.revocationState
+                    )
+                )
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+            Section {
                 NavigationLink {
                     AppleAccountVaultView()
                         .environment(credentials)
@@ -180,8 +191,7 @@ struct IZCertificatesView: View {
         }
     }
 
-    @ViewBuilder
-    private var identitySection: some View {
+    @ViewBuilder private var identitySection: some View {
         if !credentials.identityCertificates.isEmpty {
             Section("Identity chain") {
                 ForEach(Array(credentials.identityCertificates.enumerated()), id: \.offset) {
@@ -209,8 +219,7 @@ struct IZCertificatesView: View {
         }
     }
 
-    @ViewBuilder
-    private var deviceSection: some View {
+    @ViewBuilder private var deviceSection: some View {
         if !credentials.provisionedDevices.isEmpty {
             Section("Provisioned devices (\(credentials.provisionedDevices.count))") {
                 ForEach(credentials.provisionedDevices, id: \.self) { device in

@@ -21,8 +21,12 @@ this one wins.
 
 ## 2. Commit Protocol (non-negotiable)
 
-1. Before every commit run `rm -f .git/hooks/*`. The hooks directory must stay
-   empty so that no process can ever append a trailer to a commit message.
+1. Never install, and never rely on, a commit hook. Every commit is created with
+   `--no-verify`, so no local hook can append a trailer, a signature, or any other
+   change to a message. The preflight validates every message and rejects trailers
+   after the fact, which is what actually enforces the rule. Do not delete
+   `.git/hooks`: it belongs to the developer, and destroying it silently is not
+   part of this workflow.
 2. Before every commit run `make identity`, which derives `user.name` and the
    noreply `user.email` from `git remote get-url origin` (or
    `GITHUB_REPOSITORY_OWNER` in automation). A username or an address is never
@@ -41,7 +45,6 @@ this one wins.
    with `-s`, `--signoff`, `--trailer`, or `-t`:
 
    ```sh
-   rm -f .git/hooks/*
    make identity
    git commit --no-verify -m "<type>(<scope>): <summary>" -m "- what changed
    - why it changed

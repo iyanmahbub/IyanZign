@@ -18,8 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  stamp:
+    name: Resolve the UTC build date
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      utc_date: ${{ steps.date.outputs.utc_date }}
+    steps:
+      - name: Compute the canonical UTC date
+        id: date
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Nightly artifacts carry the UTC calendar date, not the run number,
+          # so a rebuild on the same day replaces the same file name.
+          echo "utc_date=$(date -u +%Y.%m.%d)" >> "$GITHUB_OUTPUT"
+
   nightly-ios:
     name: Nightly iOS and iPadOS
+    needs: stamp
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
@@ -30,11 +47,12 @@ jobs:
       upload-artifacts: true
       artifact-name: nightly-ios
       release-channel: nightly
-      version-suffix: "-nightly.${{ github.run_number }}"
+      version-suffix: "-Nightly-${{ needs.stamp.outputs.utc_date }}"
     secrets: inherit
 
   nightly-macos:
     name: Nightly macOS
+    needs: stamp
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: macOS
@@ -45,8 +63,30 @@ jobs:
       upload-artifacts: true
       artifact-name: nightly-macos
       release-channel: nightly
-      version-suffix: "-nightly.${{ github.run_number }}"
+      version-suffix: "-Nightly-${{ needs.stamp.outputs.utc_date }}"
     secrets: inherit
+
+  nightly-ios-result:
+    name: Expose the iOS nightly metadata
+    needs: nightly-ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.copy.outputs.version }}
+      build: ${{ steps.copy.outputs.build }}
+    steps:
+      - name: Copy the reusable workflow outputs
+        id: copy
+        shell: bash
+        env:
+          IOS_VERSION: ${{ needs.nightly-ios-result.outputs.version }}
+          IOS_BUILD: ${{ needs.nightly-ios-result.outputs.build }}
+        run: |
+          set -euo pipefail
+          # A reusable workflow's outputs are only visible to a job that lists
+          # it in `needs`; this job republishes them for the summary.
+          echo "version=$IOS_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$IOS_BUILD" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish nightly prerelease
@@ -123,6 +163,7 @@ jobs:
     needs:
       - nightly-ios
       - nightly-macos
+      - nightly-ios-result
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -136,8 +177,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IOS_RESULT: ${{ needs.nightly-ios.result }}
           MACOS_RESULT: ${{ needs.nightly-macos.result }}
-          IOS_VERSION: ${{ needs.nightly-ios.outputs.version }}
-          IOS_BUILD: ${{ needs.nightly-ios.outputs.build-number }}
+          IOS_VERSION: ${{ needs.nightly-ios-result.outputs.version }}
+          IOS_BUILD: ${{ needs.nightly-ios-result.outputs.build }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail

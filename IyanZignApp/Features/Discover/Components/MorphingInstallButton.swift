@@ -65,8 +65,7 @@ struct MorphingInstallButton: View {
         .accessibilityValue(operation.detail)
     }
 
-    @ViewBuilder
-    private var icon: some View {
+    @ViewBuilder private var icon: some View {
         switch operation.phase {
         case .idle:
             Image(systemName: "arrow.down.circle.fill")

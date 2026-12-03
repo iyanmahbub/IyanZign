@@ -30,12 +30,20 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     ThemeAndIconPickerView()
                 } label: {
-                    Label("Theme & icon", systemImage: "paintbrush")
+                    SettingsTileLabel(
+                        title: "Theme & icon",
+                        systemImage: "paintbrush",
+                        tint: SettingsTileLabel.Tint.appearance
+                    )
                 }
                 NavigationLink {
                     LanguageAndAccessibilityView()
                 } label: {
-                    Label("Language & accessibility", systemImage: "accessibility")
+                    SettingsTileLabel(
+                        title: "Language & accessibility",
+                        systemImage: "accessibility",
+                        tint: SettingsTileLabel.Tint.appearance
+                    )
                 }
                 Picker(
                     "Default launch tab",
@@ -51,14 +59,22 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     IZTabBarEditorView()
                 } label: {
-                    Label("Tabs", systemImage: "rectangle.split.3x1")
+                    SettingsTileLabel(
+                        title: "Tabs",
+                        systemImage: "rectangle.split.3x1",
+                        tint: SettingsTileLabel.Tint.appearance
+                    )
                 }
             }
             Section("Device") {
                 NavigationLink {
                     DeviceLinkSettingsView()
                 } label: {
-                    Label("Device link & just-in-time", systemImage: "cable.connector")
+                    SettingsTileLabel(
+                        title: "Device link & just-in-time",
+                        systemImage: "cable.connector",
+                        tint: SettingsTileLabel.Tint.device
+                    )
                 }
                 LabeledContent("Tunnel", value: model.tunnelActive ? "Active" : "Stopped")
             }
@@ -70,7 +86,11 @@ struct IZSettingsHubView: View {
                         .environment(automation)
                         .environment(automation.updatePreferences)
                 } label: {
-                    Label("Updates", systemImage: "arrow.down.circle")
+                    SettingsTileLabel(
+                        title: "Updates",
+                        systemImage: "arrow.down.circle",
+                        tint: SettingsTileLabel.Tint.updates
+                    )
                 }
                 LabeledContent(
                     "Pending",
@@ -87,19 +107,31 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     NotificationSettingsView()
                 } label: {
-                    Label("Notifications", systemImage: "bell.badge")
+                    SettingsTileLabel(
+                        title: "Notifications",
+                        systemImage: "bell.badge",
+                        tint: SettingsTileLabel.Tint.notifications
+                    )
                 }
             }
             Section("Data") {
                 NavigationLink {
                     BackupSettingsView()
                 } label: {
-                    Label("Encrypted backup", systemImage: "lock.doc")
+                    SettingsTileLabel(
+                        title: "Encrypted backup",
+                        systemImage: "lock.doc",
+                        tint: SettingsTileLabel.Tint.data
+                    )
                 }
                 NavigationLink {
                     HiddenSourcesRefreshView()
                 } label: {
-                    Label("Hidden sources", systemImage: "eye.slash")
+                    SettingsTileLabel(
+                        title: "Hidden sources",
+                        systemImage: "eye.slash",
+                        tint: SettingsTileLabel.Tint.data
+                    )
                 }
                 LabeledContent("Catalog sources", value: "\(catalog.sources.count)")
             }
@@ -107,7 +139,11 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     CatalogSourcesSettingsView()
                 } label: {
-                    Label("Catalog & sources", systemImage: "square.stack.3d.down.right")
+                    SettingsTileLabel(
+                        title: "Catalog & sources",
+                        systemImage: "square.stack.3d.down.right",
+                        tint: SettingsTileLabel.Tint.catalog
+                    )
                 }
                 LabeledContent("Applications", value: "\(catalog.catalog.entries.count)")
             }
@@ -115,26 +151,71 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     ReleaseChannelSettingsView()
                 } label: {
-                    Label("Release channel & renewal", systemImage: "arrow.triangle.2.circlepath")
+                    SettingsTileLabel(
+                        title: "Release channel & renewal",
+                        systemImage: "arrow.triangle.2.circlepath",
+                        tint: SettingsTileLabel.Tint.release
+                    )
                 }
                 LabeledContent("Channel", value: automation.channel.title)
                 LabeledContent("Version", value: automation.currentVersion)
             }
             Section("Signing") {
+                CertificateHealthCard(
+                    snapshot: .make(
+                        certificate: credentials.certificate,
+                        profile: credentials.profile,
+                        revocation: credentials.revocationState
+                    ),
+                    compact: true
+                )
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                NavigationLink {
+                    SelfHealingSettingsView()
+                } label: {
+                    SettingsTileLabel(
+                        title: "Self-heal",
+                        subtitle: "Repair revoked or expired signatures",
+                        systemImage: "wrench.and.screwdriver",
+                        tint: SettingsTileLabel.Tint.signing
+                    )
+                }
+                NavigationLink {
+                    CertificateHealthView()
+                } label: {
+                    SettingsTileLabel(
+                        title: "Certificate health",
+                        systemImage: "heart.text.square",
+                        tint: SettingsTileLabel.Tint.signing
+                    )
+                }
                 NavigationLink {
                     SigningSettingsView()
                 } label: {
-                    Label("Certificate pass", systemImage: "checkmark.seal")
+                    SettingsTileLabel(
+                        title: "Certificate pass",
+                        systemImage: "checkmark.seal",
+                        tint: SettingsTileLabel.Tint.signing
+                    )
                 }
                 NavigationLink {
                     EntitlementsAndPlistRulesView()
                 } label: {
-                    Label("Entitlements & Info.plist", systemImage: "checklist")
+                    SettingsTileLabel(
+                        title: "Entitlements & Info.plist",
+                        systemImage: "checklist",
+                        tint: SettingsTileLabel.Tint.signing
+                    )
                 }
                 NavigationLink {
                     AnisetteFailoverSettingsView()
                 } label: {
-                    Label("Provisioning failover", systemImage: "arrow.triangle.branch")
+                    SettingsTileLabel(
+                        title: "Provisioning failover",
+                        systemImage: "arrow.triangle.branch",
+                        tint: SettingsTileLabel.Tint.signing
+                    )
                 }
                 LabeledContent(
                     "Certificate",
@@ -145,43 +226,71 @@ struct IZSettingsHubView: View {
                 NavigationLink {
                     BiometricVaultLockView()
                 } label: {
-                    Label("Vault lock", systemImage: "faceid")
+                    SettingsTileLabel(
+                        title: "Vault lock",
+                        systemImage: "faceid",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
                 NavigationLink {
                     SecurityPrivacySettingsView()
                 } label: {
-                    Label("Security & privacy", systemImage: "lock.shield")
+                    SettingsTileLabel(
+                        title: "Security & privacy",
+                        systemImage: "lock.shield",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
                 Button {
                     isShowingLegal = true
                 } label: {
-                    Label("Legal & Privacy", systemImage: "checkmark.shield")
+                    SettingsTileLabel(
+                        title: "Legal & Privacy",
+                        systemImage: "checkmark.shield",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
             }
             Section("Support") {
                 NavigationLink {
                     SupportDiagnosticsView()
                 } label: {
-                    Label("Support & diagnostics", systemImage: "stethoscope")
+                    SettingsTileLabel(
+                        title: "Support & diagnostics",
+                        systemImage: "stethoscope",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
             }
             Section("Advanced") {
                 NavigationLink {
                     AdvancedSettingsView()
                 } label: {
-                    Label("Advanced", systemImage: "slider.horizontal.3")
+                    SettingsTileLabel(
+                        title: "Advanced",
+                        systemImage: "slider.horizontal.3",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
             }
             Section("About") {
                 NavigationLink {
                     AboutSettingsView()
                 } label: {
-                    Label("About IyanZign", systemImage: "info.circle")
+                    SettingsTileLabel(
+                        title: "About IyanZign",
+                        systemImage: "info.circle",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
                 Button {
                     isShowingWhatsNew = true
                 } label: {
-                    Label("What’s New", systemImage: "sparkles")
+                    SettingsTileLabel(
+                        title: "What’s New",
+                        systemImage: "sparkles",
+                        tint: SettingsTileLabel.Tint.about
+                    )
                 }
                 LabeledContent("License", value: "GNU GPL-3.0")
             }

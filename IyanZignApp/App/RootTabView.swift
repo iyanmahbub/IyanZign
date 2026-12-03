@@ -49,6 +49,16 @@ struct RootTabView: View {
         model.availableUpdates(in: catalog.catalog).count
     }
 
+    private var transferPill: some View {
+        let summary = model.transferSummary
+        return DownloadProgressPill(
+            activeCount: summary.active,
+            progress: summary.progress,
+            signingCount: summary.signing,
+            openLibrary: { model.route = .library }
+        )
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             shell
@@ -60,8 +70,15 @@ struct RootTabView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .zIndex(100)
             } else {
-                floatingSearchButton
-                    .zIndex(10)
+                ZStack(alignment: .bottom) {
+                    VStack {
+                        floatingSearchButton
+                        Spacer(minLength: 0)
+                    }
+                    transferPill
+                        .padding(.bottom, 12)
+                }
+                .zIndex(10)
             }
         }
         .animation(.snappy(duration: 0.24), value: isShowingSearch)
@@ -121,8 +138,7 @@ struct RootTabView: View {
         .accessibilityHint("Search applications, sources, the library, and certificates")
     }
 
-    @ViewBuilder
-    private var shell: some View {
+    @ViewBuilder private var shell: some View {
         #if os(macOS)
         NavigationSplitView {
             List(IZRoute.tabs, id: \.self, selection: sidebarSelection) { route in

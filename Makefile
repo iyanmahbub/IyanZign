@@ -100,8 +100,8 @@ endef
 # Targets
 # ---------------------------------------------------------------------------
 .PHONY: help setup project icons lint format analyze build build-macos test archive export \
-        validate notes feeds audit-catalogs preflight rebrand governance identity commit description version clean \
-        release-dev release-nightly release-beta release-rc release-stable promote-binary rollback
+        validate notes feeds audit-catalogs preflight test-scripts rebrand governance identity commit description version clean \
+        release-dev release-nightly release-beta release-rc release-stable promote-binary rollback verify-project
 
 help: ## Show every available target
 	@awk 'BEGIN { FS = ":.*##"; printf "\nIyanZign %s (build %s, %s)\n\n", "$(VERSION)", "$(BUILD_NUMBER)", "$(GIT_SHA)" } \
@@ -114,7 +114,8 @@ setup: ## Verify the local toolchain and clear the git hooks directory
 	@command -v swiftlint >/dev/null 2>&1 && swiftlint version || echo "swiftlint not found — lint targets unavailable"
 	@command -v xcodegen >/dev/null 2>&1 && xcodegen version || echo "xcodegen not found — project generation unavailable"
 	@$(PYTHON) --version
-	@rm -f .git/hooks/* && echo "git hooks directory cleared"
+	@hooks="$$(find .git/hooks -maxdepth 1 -type f ! -name '*.sample' 2>/dev/null | wc -l | tr -d ' ')"; \
+		echo "git hooks: $${hooks} active hook(s); commits run with --no-verify, so no hook can modify a message"
 
 project: ## Generate the Xcode project from project.yml (falls back to a checked-in project)
 	@if command -v xcodegen >/dev/null 2>&1 && [ -f $(PROJECT_SPEC) ]; then \
@@ -201,6 +202,9 @@ feeds: ## Regenerate Docs/feeds/apps.json, Docs/feeds/releases.json, Docs/feeds/
 audit-catalogs: ## Audit and de-duplicate the 84 curated catalog endpoints
 	@$(PYTHON) Scripts/audit_catalogs.py --check
 
+test-scripts: ## Run the dependency-free contract tests for the repository scripts
+	@$(PYTHON) Scripts/test_artifact_naming.py
+
 preflight: ## Run every repository policy check (run before every push)
 	@$(PYTHON) Scripts/preflight_check.py
 
@@ -212,18 +216,24 @@ rebrand: ## Rebrand the hosting identity: make rebrand NEW_OWNER=name NEW_REPO=n
 		$(if $(AUTHOR_NAME),--author-name "$(AUTHOR_NAME)",) \
 		$(if $(DRY_RUN),--dry-run,) $(if $(SET_REMOTE),--set-remote,)
 
+verify-project: ## Generate the Xcode project from project.yml and confirm the IyanZign scheme resolves
+	@command -v xcodegen >/dev/null 2>&1 || { echo "xcodegen is required to verify project generation (brew install xcodegen)."; exit 1; }
+	@xcodegen generate --spec $(PROJECT_SPEC)
+	@command -v xcodebuild >/dev/null 2>&1 || { echo "xcodebuild is required to resolve the scheme."; exit 1; }
+	@xcodebuild -project $(XCODE_PROJECT_NAME).xcodeproj -list 2>/dev/null | grep -qx "[[:space:]]*IyanZign" || { echo "The generated project does not expose the IyanZign scheme."; exit 1; }
+	@echo "project generation verified: $(XCODE_PROJECT_NAME).xcodeproj exposes the IyanZign scheme"
+
 governance: ## Verify repository governance (version, changelog, hooks, history)
-	@rm -f .git/hooks/*
+	@test -z "$$(find .git/hooks -maxdepth 1 -type f ! -name '*.sample' 2>/dev/null)" || echo "governance: local git hooks present; commits use --no-verify and are validated by the preflight"
 	@echo '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$$' || { echo "VERSION must be semantic (MAJOR.MINOR.PATCH with an optional prerelease)."; exit 1; }
 	@grep -q '^## \[Unreleased\]' Docs/CHANGELOG.md || { echo "Docs/CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
-	@grep -q '^## \[Unreleased\]' Docs/CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks cleared"
+	@grep -q '^## \[Unreleased\]' Docs/CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks non-destructive"
 	@$(PYTHON) -m compileall -q Scripts && echo "governance: Scripts compile cleanly"
 	@$(PYTHON) Scripts/preflight_check.py --only commits --quiet && echo "governance: structured, trailer-free commit messages"
 	@$(PYTHON) Scripts/preflight_check.py
 	@echo "governance: preflight passed"
 
 identity: ## Derive user.name and the noreply user.email from the origin remote (never hardcoded)
-	@rm -f .git/hooks/*
 	@owner="$(OWNER)"; \
 	owner_id="$$(gh api "users/$$owner" --jq .id 2>/dev/null)"; \
 	name="$$(gh api "users/$$owner" --jq .name 2>/dev/null)"; \

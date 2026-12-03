@@ -43,6 +43,9 @@ struct IZSourcesView: View {
                     ForEach(visibleSources) { source in
                         row(for: source)
                     }
+                    .onMove { source, destination in
+                        catalog.moveSources(from: source, to: destination)
+                    }
                     .onDelete { offsets in
                         let doomed = offsets.compactMap { index in
                             visibleSources.indices.contains(index) ? visibleSources[index] : nil
@@ -78,6 +81,10 @@ struct IZSourcesView: View {
         }
         .navigationTitle("Catalog & Sources")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                EditButton()
+                    .disabled(catalog.prioritizedSources.count < 2)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isAdding = true

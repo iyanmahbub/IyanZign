@@ -31,7 +31,7 @@ jobs:
       upload-artifacts: true
       artifact-name: dev-ios
       release-channel: dev
-      version-suffix: "-dev.${{ github.run_number }}"
+      version-suffix: "-Dev-${{ github.run_number }}"
     secrets: inherit
 
   dev-macos:
@@ -46,7 +46,7 @@ jobs:
       upload-artifacts: true
       artifact-name: dev-macos
       release-channel: dev
-      version-suffix: "-dev.${{ github.run_number }}"
+      version-suffix: "-Dev-${{ github.run_number }}"
     secrets: inherit
 
   summary:

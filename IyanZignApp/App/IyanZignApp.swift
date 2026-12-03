@@ -21,6 +21,7 @@ struct IyanZignApp: App {
     @State private var credentials: IZCredentialModel?
     @State private var preferences: IZTabPreferences?
     @State private var automation: AutoRenewalCoordinator?
+    @State private var healing: SelfHealingService?
     @AppStorage("IZThemeChoice")
     private var theme = IZThemeChoice.system.rawValue
     @AppStorage("IZLanguage")
@@ -49,11 +50,12 @@ struct IyanZignApp: App {
         _credentials = State(initialValue: IZCredentialModel())
         _preferences = State(initialValue: IZTabPreferences())
         _automation = State(initialValue: AutoRenewalCoordinator())
+        _healing = State(initialValue: SelfHealingService())
     }
 
     var body: some Scene {
         WindowGroup {
-            if let model, let catalog, let credentials, let preferences, let automation {
+            if let model, let catalog, let credentials, let preferences, let automation, let healing {
                 RootTabView()
                     .environment(model)
                     .environment(catalog)
@@ -61,6 +63,8 @@ struct IyanZignApp: App {
                     .environment(preferences)
                     .environment(automation)
                     .environment(automation.updatePreferences)
+                    .environment(healing)
+                    .environment(healing.coordinator)
                     .preferredColorScheme(preferredColorScheme)
                     .environment(\.locale, locale)
                     .environment(\.layoutDirection, layoutDirection)
@@ -79,6 +83,20 @@ struct IyanZignApp: App {
                     }
                     .task {
                         await catalog.loadStarterSources()
+                    }
+                    .onChange(of: catalog.catalog) { _, merged in
+                        model.adopt(merged)
+                    }
+                    .onAppear {
+                        // Adopt whatever the catalog model already holds so the
+                        // first healing pass sees entries without waiting for a
+                        // refresh.
+                        model.adopt(catalog.catalog)
+                    }
+                    .task {
+                        // One healing pass per launch. The pass only enqueues the
+                        // repairs the vault and the records already justify.
+                        await healing.heal(credentials: credentials, host: model)
                     }
             } else {
                 Text("Running unit tests")

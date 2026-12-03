@@ -260,6 +260,28 @@ def extract_minimum_os(notes: str) -> Optional[str]:
     return None
 
 
+REQUIRED_ASSET_SUFFIXES = (".ipa",)
+
+
+def verify_release_assets(release: "Release") -> List[str]:
+    """Return the reasons a release cannot be published to a public feed.
+
+    A feed consumer must be able to fetch a package and verify its digest. A
+    release without an IPA, or with a package asset that carries no SHA-256
+    digest, is therefore withheld instead of published with an empty digest.
+    """
+    problems: List[str] = []
+    packages = release.package_assets
+    if not any(asset.name.lower().endswith(REQUIRED_ASSET_SUFFIXES) for asset in packages):
+        problems.append("no .ipa asset")
+    for asset in packages:
+        if not asset.sha256:
+            problems.append(f"{asset.name} has no SHA-256 digest")
+        if not asset.url:
+            problems.append(f"{asset.name} has no download URL")
+    return problems
+
+
 def default_repository() -> str:
     """Owner/name from the environment, else the origin remote; never hardcoded."""
     from_env = os.environ.get("GITHUB_REPOSITORY")
@@ -319,7 +341,9 @@ def fetch_releases(
         if not payload:
             break
         for item in payload:
-            if isinstance(item, dict):
+            # Drafts are unpublished and invisible to unauthenticated clients;
+            # never let one enter a public feed even when the token sees it.
+            if isinstance(item, dict) and not bool(item.get("draft", False)):
                 releases.append(Release.from_api(item))
         page += 1
     return releases[:limit]
@@ -727,6 +751,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # Nightly, alpha, and dev builds stay out of the installable feed. They
         # are delivered as workflow artifacts and one rolling prerelease.
         releases = [release for release in releases if release.channel in PUBLIC_CHANNELS]
+
+    # Fail closed: a release reaches a public feed only when a package and its
+    # digest are present. A half-published release is withheld, never advertised
+    # with an empty download URL or a missing checksum.
+    publishable: List[Release] = []
+    withheld: List[str] = []
+    for release in releases:
+        problems = verify_release_assets(release)
+        if problems:
+            withheld.append(f"{release.tag}: {', '.join(problems)}")
+            continue
+        publishable.append(release)
+    releases = publishable
+    for item in withheld:
+        print(f"withheld from the public feed: {item}", file=sys.stderr)
+    if withheld and not releases:
+        print(
+            "error: every published release failed package verification; refusing to "
+            "write a feed that advertises nothing installable",
+            file=sys.stderr,
+        )
+        return 2
 
     pending_date = changelog_date(Path("Docs/CHANGELOG.md"), current_version) if current_version else None
     documents = {

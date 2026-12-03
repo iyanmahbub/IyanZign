@@ -66,7 +66,10 @@ struct ReleaseChannelSettingsView: View {
                     }
                 }
                 if let size = coordinator.latestSize, size > 0 {
-                    LabeledContent("Package size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                    LabeledContent(
+                        "Package size",
+                        value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                    )
                 }
                 if let minimum = coordinator.latestMinimumOS {
                     LabeledContent("Minimum OS", value: minimum)

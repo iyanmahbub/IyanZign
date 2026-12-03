@@ -13,6 +13,10 @@ import SwiftUI
 struct IZLibraryView: View {
     @Environment(IZAppModel.self)
     private var model
+    @Environment(IZCredentialModel.self)
+    private var credentials
+    @Environment(IZCatalogModel.self)
+    private var catalog
 
     @State private var segment: IZLibrarySegment = .signed
     @State private var selection: Set<String> = []
@@ -42,6 +46,13 @@ struct IZLibraryView: View {
             cleanupSection
         }
         .navigationTitle("Library")
+        .appStoreHeader(
+            updateCount: model.availableUpdates(in: catalog.catalog).count,
+            avatar: nil,
+            accountName: credentials.certificate?.commonName,
+            onUpdates: {},
+            onAccount: { model.route = .settings }
+        )
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -125,8 +136,7 @@ struct IZLibraryView: View {
 
     // MARK: - Signed
 
-    @ViewBuilder
-    private var signedSection: some View {
+    @ViewBuilder private var signedSection: some View {
         let unmatched = model.applications.filter { app in
             !model.signedRecords.contains { $0.bundleIdentifier == app.sourceBundleIdentifier }
         }
@@ -345,8 +355,7 @@ struct IZLibraryView: View {
 
     // MARK: - Cleanup & status
 
-    @ViewBuilder
-    private var cleanupSection: some View {
+    @ViewBuilder private var cleanupSection: some View {
         let candidates = model.cleanupCandidates
         if candidates.count > 0 {
             Section("Storage") {

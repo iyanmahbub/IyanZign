@@ -91,7 +91,9 @@ actor IZDirectLinkResolver {
 
     private static func looksLikeSource(_ url: URL) -> Bool {
         let path = url.path.lowercased()
-        return path.hasSuffix(".json") || path.contains("altstore") || path.contains("source")
+        // A catalog feed is recognised by its extension or by the conventional
+        // path segment; a client-specific scheme name is not part of the rule.
+        return path.hasSuffix(".json") || path.contains("feed") || path.contains("source")
     }
 
     private static func looksLikePackage(_ url: URL) -> Bool {

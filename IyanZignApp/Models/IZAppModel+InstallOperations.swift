@@ -209,3 +209,21 @@ extension IZAppModel {
         installOperations[key] = operation
     }
 }
+
+extension IZAppModel {
+    /// Aggregate state for the floating progress pill.
+    ///
+    /// Progress is averaged over the active operations only, so one slow
+    /// transfer cannot make a finished one look unfinished, and the pill
+    /// disappears as soon as every operation settles.
+    var transferSummary: (active: Int, progress: Double, signing: Int) {
+        let active = installOperations.values.filter { $0.phase.isActive }
+        let progress: Double
+        if active.isEmpty {
+            progress = 0
+        } else {
+            progress = active.reduce(0) { $0 + min(max($1.progress, 0), 1) } / Double(active.count)
+        }
+        return (active.count, progress, signingQueue.count)
+    }
+}

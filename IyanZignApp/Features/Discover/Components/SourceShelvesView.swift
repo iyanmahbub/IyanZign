@@ -44,74 +44,89 @@ struct DiscoverSourceShelves: View {
     }
 
     private func shelf(for source: IZSavedSource) -> some View {
-        let entries = catalog.entries(from: source)
+        VStack(alignment: .leading, spacing: 10) {
+            shelfHeader(for: source)
+            shelfCarousel(for: source)
+        }
+    }
+
+    private func shelfHeader(for source: IZSavedSource) -> some View {
         let health = catalog.health(for: source)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if source.isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.caption)
-                        .foregroundStyle(.yellow)
-                        .accessibilityLabel("Pinned source")
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(source.name)
-                        .font(.headline)
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(health.state == .healthy ? Color.green : Color.orange)
-                            .frame(width: 6, height: 6)
-                        Text(health.detail)
-                        if let checked = health.checkedAt {
-                            Text("·")
-                            Text(checked, style: .relative)
-                        }
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button {
-                    Task {
-                        await catalog.retry(source)
-                    }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Retry \(source.name)")
-                NavigationLink {
-                    SourceDetailCatalogView(source: source)
-                } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Open \(source.name)")
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if source.isFavorite {
+                Image(systemName: "star.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+                    .accessibilityLabel("Pinned source")
             }
-            .padding(.horizontal)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(entries.prefix(10)) { entry in
-                        NavigationLink(value: entry.id) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                IZIconView(url: entry.app.iconURL, size: 54)
-                                Text(entry.app.name)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                if let version = entry.app.latestVersion?.version {
-                                    Text(version)
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .frame(width: 92, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                    }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.name)
+                    .font(.headline)
+                healthSummary(health)
+            }
+            Spacer(minLength: 8)
+            Button {
+                Task {
+                    await catalog.retry(source)
                 }
-                .padding(.horizontal)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Retry \(source.name)")
+            NavigationLink {
+                SourceDetailCatalogView(source: source)
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Open \(source.name)")
+        }
+        .padding(.horizontal)
+    }
+
+    private func healthSummary(_ health: IZSourceHealth) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(health.state == .healthy ? Color.green : Color.orange)
+                .frame(width: 6, height: 6)
+            Text(health.detail)
+            if let checked = health.checkedAt {
+                Text("·")
+                Text(checked, style: .relative)
             }
         }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+
+    private func shelfCarousel(for source: IZSavedSource) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(catalog.entries(from: source).prefix(10)) { entry in
+                    NavigationLink(value: entry.id) {
+                        shelfTile(for: entry)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func shelfTile(for entry: IZCatalogEntry) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            IZIconView(url: entry.app.iconURL, size: 54)
+            Text(entry.app.name)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            if let version = entry.app.latestVersion?.version {
+                Text(version)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: 92, alignment: .leading)
     }
 }
