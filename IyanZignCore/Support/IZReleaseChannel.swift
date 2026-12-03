@@ -9,15 +9,15 @@
 
 import Foundation
 
-enum IZReleaseChannel: String, CaseIterable, Codable, Identifiable, Sendable {
+public enum IZReleaseChannel: String, CaseIterable, Codable, Identifiable, Sendable {
     case stable
     case beta
     case nightly
     case dev
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .stable:
             "Stable"
@@ -30,7 +30,7 @@ enum IZReleaseChannel: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    var detail: String {
+    public var detail: String {
         switch self {
         case .stable:
             "Production releases only. Recommended for everyday use."
@@ -44,7 +44,7 @@ enum IZReleaseChannel: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     /// Whether a feed entry belongs to this channel.
-    func accepts(_ channel: String, version: String) -> Bool {
+    public func accepts(_ channel: String, version: String) -> Bool {
         switch self {
         case .stable:
             channel == "stable"
@@ -60,13 +60,13 @@ enum IZReleaseChannel: String, CaseIterable, Codable, Identifiable, Sendable {
 
 /// Semantic version ordering for release channels. Build metadata is ignored
 /// and a prerelease sorts before the matching release.
-struct IZSemanticVersion: Comparable, Sendable {
-    let major: Int
-    let minor: Int
-    let patch: Int
-    let prerelease: [String]
+public struct IZSemanticVersion: Comparable, Sendable {
+    public let major: Int
+    public let minor: Int
+    public let patch: Int
+    public let prerelease: [String]
 
-    init?(_ raw: String) {
+    public init?(_ raw: String) {
         let withoutBuild = raw.split(separator: "+", maxSplits: 1).first.map(String.init) ?? raw
         let pieces = withoutBuild.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
         let core = pieces[0].split(separator: ".")
@@ -82,7 +82,7 @@ struct IZSemanticVersion: Comparable, Sendable {
         self.prerelease = pieces.count > 1 ? pieces[1].split(separator: ".").map(String.init) : []
     }
 
-    static func < (lhs: IZSemanticVersion, rhs: IZSemanticVersion) -> Bool {
+    public static func < (lhs: IZSemanticVersion, rhs: IZSemanticVersion) -> Bool {
         if (lhs.major, lhs.minor, lhs.patch) != (rhs.major, rhs.minor, rhs.patch) {
             return (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
         }
