@@ -82,7 +82,7 @@ actor IZPackageDownloader {
                     Task {
                         await self.finish(identifier)
                     }
-                    continuation.resume(with: outcome)
+                    continuation.resume(returning: outcome)
                 }
                 let baseConfiguration = session.configuration
                 let configuration: URLSessionConfiguration
