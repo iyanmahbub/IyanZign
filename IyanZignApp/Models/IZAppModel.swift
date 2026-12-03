@@ -45,7 +45,7 @@ final class IZAppModel {
     var installTasks: [String: Task<Void, Never>] = [:]
     /// Requests waiting for one of the two transfer slots.
     @ObservationIgnored
-    var pendingInstallRequests: [(key: String, entry: IZCatalogEntry, offer: IZCatalogVersionOffer)] = []
+    var pendingInstallRequests: [PendingInstall] = []
     /// Maximum concurrent download/install pipelines.
     static let installConcurrencyLimit = 2
     /// Signed packages retained for one-tap renewal.
@@ -476,4 +476,14 @@ final class IZAppModel {
         )
         IZSpotlightIndexer.index(applications)
     }
+}
+
+/// One install request waiting for a transfer slot.
+///
+/// Held as a named type rather than a tuple so the queue can grow a field
+/// without every call site changing shape.
+struct PendingInstall {
+    let key: String
+    let entry: IZCatalogEntry
+    let offer: IZCatalogVersionOffer
 }

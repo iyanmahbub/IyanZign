@@ -111,7 +111,7 @@ actor IZPackageDownloader {
             }
         }
         switch result {
-        case .success(let temporary):
+        case let .success(temporary):
             defer {
                 try? FileManager.default.removeItem(at: temporary)
                 try? FileManager.default.removeItem(at: resumeURL)

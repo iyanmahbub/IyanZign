@@ -7,8 +7,8 @@
 //  without relying on colour alone.
 //
 
-import SwiftUI
 import IyanZignCore
+import SwiftUI
 
 struct CertificateHealthCard: View {
     let snapshot: CertificateHealthSnapshot

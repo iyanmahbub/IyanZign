@@ -42,7 +42,9 @@ extension IZAppModel {
             detail: "Waiting"
         )
         if runningInstallCount >= Self.installConcurrencyLimit {
-            pendingInstallRequests.append((key, entry, offer))
+            pendingInstallRequests.append(
+                PendingInstall(key: key, entry: entry, offer: offer)
+            )
             installOperations[key]?.detail = "Waiting for a transfer slot"
             return
         }
@@ -239,7 +241,7 @@ extension IZAppModel {
     /// Progress is averaged over the active operations only, so one slow
     /// transfer cannot make a finished one look unfinished, and the pill
     /// disappears as soon as every operation settles.
-    var transferSummary: (active: Int, progress: Double, signing: Int) {
+    var transferSummary: TransferSummary {
         let active = installOperations.values.filter { $0.phase.isActive }
         let progress: Double
         if active.isEmpty {
@@ -247,6 +249,19 @@ extension IZAppModel {
         } else {
             progress = active.reduce(0) { $0 + min(max($1.progress, 0), 1) } / Double(active.count)
         }
-        return (active.count, progress, signingQueue.count)
+        let signing = installOperations.values.filter {
+            $0.phase.isActive && $0.stage == .signing
+        }.count
+        return TransferSummary(active: active.count, progress: progress, signing: signing)
     }
+}
+
+/// Everything the floating progress pill needs in one value.
+struct TransferSummary {
+    /// Operations that are queued, downloading, or signing.
+    let active: Int
+    /// Aggregate progress across the active operations, zero through one.
+    let progress: Double
+    /// Operations currently waiting on a signing step.
+    let signing: Int
 }

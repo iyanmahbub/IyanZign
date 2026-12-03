@@ -222,11 +222,14 @@ struct IZCertificatesView: View {
     /// The formatted date is built separately because a single expression that
     /// mixes a ternary with string concatenation and a formatter call exceeds
     /// what the type checker will resolve inside a view body.
-    private func validityLabel(for certificate: IZSigningCertificate) -> String {
-        if certificate.isExpired {
+    private func validityLabel(for certificate: IZX509Certificate) -> String {
+        guard let expiry = certificate.notAfter else {
+            return "No stated expiry"
+        }
+        if expiry <= Date() {
             return "Expired"
         }
-        let day = certificate.notAfter.formatted(date: .abbreviated, time: .omitted)
+        let day = expiry.formatted(date: .abbreviated, time: .omitted)
         return "Valid until \(day)"
     }
 

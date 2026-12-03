@@ -9,8 +9,8 @@
 //
 
 import Foundation
-import SwiftUI
 import IyanZignCore
+import SwiftUI
 
 /// The four states a signing setup can be in.
 enum CertificateHealth: String, Sendable, CaseIterable {

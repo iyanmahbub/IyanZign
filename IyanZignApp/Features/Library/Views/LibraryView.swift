@@ -355,7 +355,7 @@ struct IZLibraryView: View {
 
     @ViewBuilder private var cleanupSection: some View {
         let candidates = model.cleanupCandidates
-        if !candidates.isEmpty {
+        if candidates.count > 0 {
             Section("Storage") {
                 Button {
                     isShowingCleanup = true

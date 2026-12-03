@@ -11,7 +11,7 @@ import CryptoKit
 import Foundation
 
 /// Phone number that can receive a second-factor code.
-public struct IZTrustedPhone: Codable, Sendable, Equatable, Identifiable {
+public struct IZTrustedPhone: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let id: Int
     public let numberWithDialCode: String
     public let obfuscatedNumber: String?
