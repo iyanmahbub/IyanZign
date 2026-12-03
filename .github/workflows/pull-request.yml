@@ -264,7 +264,10 @@ jobs:
   ui-smoke-ios:
     name: iOS and iPadOS / UI smoke
     needs: governance
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'all' || inputs.scope == 'ui-smoke' }}
+    # UI automation is available on demand. It stays out of push and pull
+    # request runs because simulator session startup is significantly slower
+    # than the hosted unit-test matrix.
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.scope == 'all' || inputs.scope == 'ui-smoke') }}
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
