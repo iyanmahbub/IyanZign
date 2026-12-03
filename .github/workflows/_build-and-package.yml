@@ -328,10 +328,14 @@ jobs:
             set -e
             if (( status != 0 )); then
               local diagnostics="$RUNNER_TEMP/xcode-diagnostics.log"
-              : > "$diagnostics"
+              printf 'xcodebuild failed with status %s.\n' "$status" > "$diagnostics"
               if [[ -d "$REPORTS_DIR/Tests.xcresult" ]]; then
-                xcrun xcresulttool get --path "$REPORTS_DIR/Tests.xcresult" --format json \
-                  > "$RUNNER_TEMP/xcresult.json" 2>/dev/null || true
+                xcrun xcresulttool get --legacy --path "$REPORTS_DIR/Tests.xcresult" --format json \
+                  > "$RUNNER_TEMP/xcresult.json" 2>> "$diagnostics" || true
+                if [[ ! -s "$RUNNER_TEMP/xcresult.json" ]]; then
+                  xcrun xcresulttool get test-results tests --path "$REPORTS_DIR/Tests.xcresult" \
+                    > "$RUNNER_TEMP/xcresult.json" 2>> "$diagnostics" || true
+                fi
                 python3 Scripts/xcresult_diagnostics.py "$RUNNER_TEMP/xcresult.json" "$diagnostics"
               fi
               find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' -print 2>/dev/null \
