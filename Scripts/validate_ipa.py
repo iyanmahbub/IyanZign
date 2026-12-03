@@ -65,7 +65,6 @@ REQUIRED_INFO_KEYS = (
     "CFBundleShortVersionString",
     "CFBundleVersion",
     "CFBundlePackageType",
-    "MinimumOSVersion",
 )
 
 MH_MAGIC_64 = 0xFEEDFACF
@@ -430,7 +429,9 @@ class BundleValidator:
             self.report.error("plist.invalid", f"{plist_path} root is not a dictionary")
             return None
 
-        missing = [key for key in REQUIRED_INFO_KEYS if key not in info]
+        minimum_key = "MinimumOSVersion" if self.platform == "iOS" else "LSMinimumSystemVersion"
+        required_keys = REQUIRED_INFO_KEYS + (minimum_key,)
+        missing = [key for key in required_keys if key not in info]
         if missing:
             self.report.error("plist.missing_keys", f"missing required keys: {', '.join(missing)}")
 
@@ -473,9 +474,12 @@ class BundleValidator:
         if info.get("CFBundlePackageType") != "APPL":
             self.report.warning("plist.package_type", f"CFBundlePackageType is {info.get('CFBundlePackageType')!r}; expected 'APPL'")
 
-        minimum_os = info.get("MinimumOSVersion")
+        minimum_os = info.get(minimum_key)
         if self.min_os and isinstance(minimum_os, str) and compare_versions(minimum_os, self.min_os) < 0:
-            self.report.error("platform.minimum_os", f"MinimumOSVersion {minimum_os} is below the required {self.min_os}")
+            self.report.error(
+                "platform.minimum_os",
+                f"{minimum_key} {minimum_os} is below the required {self.min_os}",
+            )
 
         return info
 
