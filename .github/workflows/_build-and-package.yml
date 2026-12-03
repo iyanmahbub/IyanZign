@@ -571,6 +571,7 @@ jobs:
           path: |
             ${{ runner.temp }}/Reports
             ${{ runner.temp }}/DerivedData/Logs
+            ~/Library/Logs/DiagnosticReports
           if-no-files-found: ignore
           retention-days: 14
 

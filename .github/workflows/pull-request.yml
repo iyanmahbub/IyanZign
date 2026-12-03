@@ -245,6 +245,7 @@ jobs:
       configuration: Debug
       run-tests: true
       lint: true
+      upload-artifacts: true
 
   build-macos:
     name: macOS
@@ -255,3 +256,4 @@ jobs:
       configuration: Debug
       run-tests: true
       lint: false
+      upload-artifacts: true
