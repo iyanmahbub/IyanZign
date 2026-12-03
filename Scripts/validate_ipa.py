@@ -386,7 +386,11 @@ class BundleValidator:
             return ""
 
         roots = {name.split("/", 1)[0] for name in names}
-        unexpected = sorted(roots - ALLOWED_ARCHIVE_ROOTS)
+        unexpected = sorted(
+            root
+            for root in roots - ALLOWED_ARCHIVE_ROOTS
+            if not root.endswith(".app")
+        )
         if unexpected:
             self.report.error("archive.unexpected_root", f"unexpected top-level entries: {', '.join(unexpected)}")
 
@@ -480,7 +484,10 @@ class BundleValidator:
         if not isinstance(executable, str) or not executable:
             self.report.error("executable.missing_key", "CFBundleExecutable is absent")
             return
-        executable_path = f"{prefix}{executable}"
+        if prefix.endswith("Contents/"):
+            executable_path = f"{prefix}MacOS/{executable}"
+        else:
+            executable_path = f"{prefix}{executable}"
         try:
             data = self.source.read(executable_path)
         except (KeyError, FileNotFoundError, OSError):
@@ -694,14 +701,21 @@ class BundleValidator:
     # -- entry point -------------------------------------------------------
 
     def run(self) -> None:
-        prefix = self.locate_bundle()
-        if prefix is None:
+        bundle_prefix = self.locate_bundle()
+        if bundle_prefix is None:
             return
-        info = self.check_info_plist(prefix)
+        names = set(self._normalize(self.source.names()))
+        content_prefix = bundle_prefix
+        if (
+            f"{bundle_prefix}Contents/Info.plist" in names
+            and f"{bundle_prefix}Info.plist" not in names
+        ):
+            content_prefix = f"{bundle_prefix}Contents/"
+        info = self.check_info_plist(content_prefix)
         if info is not None:
-            self.check_executable(prefix, info)
-        self.check_provisioning(prefix)
-        self.check_entitlements(prefix)
+            self.check_executable(content_prefix, info)
+        self.check_provisioning(content_prefix)
+        self.check_entitlements(content_prefix)
 
         if self.verify_signature and not self.allow_unsigned:
             with tempfile.TemporaryDirectory(prefix="iyanzign-validate-") as temporary:
@@ -711,7 +725,7 @@ class BundleValidator:
                 except (OSError, zipfile.BadZipFile) as exc:
                     self.report.warning("signature.extract_failed", f"bundle could not be extracted: {exc}")
                     return
-                self.check_signature(extracted, prefix)
+                self.check_signature(extracted, bundle_prefix)
 
 
 def load_expected_version(path: Optional[Path]) -> Optional[str]:
