@@ -52,7 +52,7 @@ struct UpdateStatusButton: View {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: 30, height: 30)
-                if count != 0 {
+                if count > 0 {
                     Text(count > 99 ? "99+" : String(count))
                         .font(.caption2.weight(.bold))
                         .monospacedDigit()
@@ -66,7 +66,7 @@ struct UpdateStatusButton: View {
         }
         .buttonStyle(.plain)
         .izMinimumHitTarget()
-        .accessibilityLabel(count != 0 ? "Updates available: \(count)" : "Updates")
+        .accessibilityLabel(count > 0 ? "Updates available: \(count)" : "Updates")
         .accessibilityHint("Shows installed applications with a newer version")
         .accessibilityIdentifier("updates-indicator")
     }

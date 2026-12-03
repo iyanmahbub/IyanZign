@@ -201,8 +201,7 @@ struct IZCertificatesView: View {
                         HStack {
                             Text(certificate.organizationalUnit ?? "No team")
                             Spacer()
-                            Text(certificate.isExpired ? "Expired" : "Valid until "
-                                + certificate.notAfter.formatted(date: .abbreviated, time: .omitted))
+                            Text(validityLabel(for: certificate))
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -216,6 +215,19 @@ struct IZCertificatesView: View {
                 }
             }
         }
+    }
+
+    /// One short label for a certificate's validity window.
+    ///
+    /// The formatted date is built separately because a single expression that
+    /// mixes a ternary with string concatenation and a formatter call exceeds
+    /// what the type checker will resolve inside a view body.
+    private func validityLabel(for certificate: IZSigningCertificate) -> String {
+        if certificate.isExpired {
+            return "Expired"
+        }
+        let day = certificate.notAfter.formatted(date: .abbreviated, time: .omitted)
+        return "Valid until \(day)"
     }
 
     @ViewBuilder private var deviceSection: some View {

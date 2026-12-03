@@ -156,9 +156,16 @@ struct UnifiedSearchPanel: View {
         return libraries.filter { $0.lastPathComponent.lowercased().contains(needle) }
     }
 
-    private var matchingCertificates: [(title: String, subtitle: String, symbol: String)] {
+    /// One certificate or profile surfaced by the current query.
+    private struct CertificateMatch {
+        let title: String
+        let subtitle: String
+        let symbol: String
+    }
+
+    private var matchingCertificates: [CertificateMatch] {
         guard !needle.isEmpty else { return [] }
-        var results: [(String, String, String)] = []
+        var results: [CertificateMatch] = []
         if let certificate = credentials.certificate {
             let haystack = [
                 certificate.commonName,
@@ -166,11 +173,13 @@ struct UnifiedSearchPanel: View {
                 certificate.serialNumber
             ].joined(separator: " ").lowercased()
             if haystack.contains(needle) {
-                results.append((
-                    certificate.commonName,
-                    certificate.teamIdentifier.map { "Team \($0)" } ?? certificate.statusLabel,
-                    "checkmark.seal"
-                ))
+                results.append(
+                    CertificateMatch(
+                        title: certificate.commonName,
+                        subtitle: certificate.teamIdentifier.map { "Team \($0)" } ?? certificate.statusLabel,
+                        symbol: "checkmark.seal"
+                    )
+                )
             }
         }
         if let profile = credentials.profile {
@@ -178,7 +187,13 @@ struct UnifiedSearchPanel: View {
                 .joined(separator: " ")
                 .lowercased()
             if haystack.contains(needle) {
-                results.append((profile.name, profile.applicationIdentifier, "doc.badge.gearshape"))
+                results.append(
+                    CertificateMatch(
+                        title: profile.name,
+                        subtitle: profile.applicationIdentifier,
+                        symbol: "doc.badge.gearshape"
+                    )
+                )
             }
         }
         return results
@@ -217,8 +232,7 @@ struct UnifiedSearchPanel: View {
     @ViewBuilder private var sourceSection: some View {
         if !matchingSources.isEmpty {
             Section("Sources") {
-                ForEach(matchingSources) {
-                    source in
+                ForEach(matchingSources) { source in
                     NavigationLink {
                         SourceDetailCatalogView(source: source)
                             .environment(catalog)

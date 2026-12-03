@@ -78,6 +78,38 @@ extension IZAppModel {
         installOperations[key] = nil
     }
 
+    /// Mark one install complete and publish the resulting application list.
+    ///
+    /// The record is returned so the caller keeps a single local copy instead of
+    /// re-reading the dictionary it just wrote.
+    @discardableResult
+    private func finishInstall(
+        key: String,
+        package: URL,
+        app: IZVirtualApp,
+        version: String,
+        previousVersion: String?
+    ) -> IZInstallOperation {
+        var record = operation(for: key)
+        record.phase = .succeeded
+        record.stage = .ready
+        record.progress = 1
+        record.detail = "Installed"
+        record.resultURL = package
+        installOperations[key] = record
+        applications = runtime.installedApplications()
+        publishSharedState()
+        if let previousVersion {
+            updatePreferences.record(
+                bundleIdentifier: app.sourceBundleIdentifier,
+                displayName: app.displayName,
+                from: previousVersion,
+                to: version
+            )
+        }
+        return record
+    }
+
     // MARK: - Pipeline
 
     private func performInstall(
@@ -88,11 +120,11 @@ extension IZAppModel {
         let previousVersion = installedVersions(
             of: offer.app.bundleIdentifier?.lowercased() ?? ""
         ).first
-        var operation = operation(for: key)
-        operation.phase = .running
-        operation.stage = .downloading
-        operation.detail = "Preparing download"
-        installOperations[key] = operation
+        var record = operation(for: key)
+        record.phase = .running
+        record.stage = .downloading
+        record.detail = "Preparing download"
+        installOperations[key] = record
         do {
             try Task.checkCancellation()
             try IZStorageBudget(
@@ -108,43 +140,34 @@ extension IZAppModel {
                 }
             }
             try Task.checkCancellation()
-            operation = operation(for: key)
-            operation.stage = .signing
-            operation.progress = 0.82
-            operation.detail = "Verifying package"
-            installOperations[key] = operation
+            record = operation(for: key)
+            record.stage = .signing
+            record.progress = 0.82
+            record.detail = "Verifying package"
+            installOperations[key] = record
             try await verifyDownloadedPackage(package, offer: offer)
-            operation.stage = .installing
-            operation.progress = 0.92
-            operation.detail = "Installing"
-            installOperations[key] = operation
+            record.stage = .installing
+            record.progress = 0.92
+            record.detail = "Installing"
+            installOperations[key] = record
             let app = try await runtime.install(package: package)
-            applications = await runtime.installedApplications()
-            publishSharedState()
-            operation.phase = .succeeded
-            operation.stage = .ready
-            operation.progress = 1
-            operation.detail = "Installed"
-            operation.resultURL = package
-            installOperations[key] = operation
+            record = finishInstall(
+                key: key,
+                package: package,
+                app: app,
+                version: offer.version.version,
+                previousVersion: previousVersion
+            )
             statusMessage = "Installed \(app.displayName) \(offer.version.version)."
-            if let previousVersion {
-                updatePreferences.record(
-                    bundleIdentifier: app.sourceBundleIdentifier,
-                    displayName: app.displayName,
-                    from: previousVersion,
-                    to: offer.version.version
-                )
-            }
         } catch is CancellationError {
             markCancelled(key)
         } catch {
-            operation = operation(for: key)
-            operation.phase = .failed
-            operation.stage = .failed
-            operation.detail = IZDiagnostics.describe(error)
-            installOperations[key] = operation
-            statusMessage = operation.detail
+            record = operation(for: key)
+            record.phase = .failed
+            record.stage = .failed
+            record.detail = IZDiagnostics.describe(error)
+            installOperations[key] = record
+            statusMessage = record.detail
         }
         installTasks[key] = nil
         startNextQueuedInstall()

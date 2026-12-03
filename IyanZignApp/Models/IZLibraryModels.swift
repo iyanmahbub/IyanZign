@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import IyanZignCore
 
 /// Library segments shown by the main library surface.
 enum IZLibrarySegment: String, CaseIterable, Identifiable, Sendable {

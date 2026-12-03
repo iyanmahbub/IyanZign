@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import IyanZignCore
 
 struct CertificateHealthCard: View {
     let snapshot: CertificateHealthSnapshot
@@ -91,7 +92,7 @@ struct CertificateHealthCard: View {
         isExpired: false,
         daysRemaining: 60
     )
-    return CertificateHealthCard(
+    CertificateHealthCard(
         snapshot: .make(certificate: certificate, profile: nil, revocation: .good)
     )
     .padding()

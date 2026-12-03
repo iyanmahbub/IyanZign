@@ -278,8 +278,35 @@ final class IZCredentialModel {
         guard let profile = try? IZProvisioningProfile(data: profileData) else {
             return [IZCredentialIssue(severity: .blocker, message: "The provisioning profile cannot be read.")]
         }
-        if !identity.isValid(), !issues.contains(where: { $0.message.contains("expired") }) {
-            issues.append(IZCredentialIssue(severity: .blocker, message: "The signing certificate is outside its validity window."))
+        issues.append(contentsOf: pairingIssues(
+            identity: identity,
+            profile: profile,
+            existing: issues,
+            bundleIdentifier: bundleIdentifier,
+            deviceUDID: deviceUDID
+        ))
+        pairIssues = issues
+        return issues
+    }
+
+    /// Cross-check the identity against the profile, the target bundle, and the
+    /// device. Each rule contributes at most one issue, so the caller can show
+    /// every reason a pairing would fail instead of only the first.
+    private func pairingIssues(
+        identity: IZCryptoIdentity,
+        profile: IZProvisioningProfile,
+        existing: [IZCredentialIssue],
+        bundleIdentifier: String,
+        deviceUDID: String?
+    ) -> [IZCredentialIssue] {
+        var issues: [IZCredentialIssue] = []
+        if !identity.isValid(), !existing.contains(where: { $0.message.contains("expired") }) {
+            issues.append(
+                IZCredentialIssue(
+                    severity: .blocker,
+                    message: "The signing certificate is outside its validity window."
+                )
+            )
         }
         if !profile.includes(certificate: identity.leafDER()) {
             issues.append(
@@ -289,10 +316,15 @@ final class IZCredentialModel {
         if !profile.isValid() {
             issues.append(IZCredentialIssue(severity: .blocker, message: "The provisioning profile has expired."))
         }
-        if let team = identity.teamIdentifier, !team.isEmpty,
-           !profile.teamIdentifier.isEmpty, team != profile.teamIdentifier {
+        if identity.teamIdentifier != nil,
+           !profile.teamIdentifier.isEmpty,
+           identity.teamIdentifier != profile.teamIdentifier {
+            let team = identity.teamIdentifier ?? ""
             issues.append(
-                IZCredentialIssue(severity: .blocker, message: "Certificate team \(team) differs from the profile team.")
+                IZCredentialIssue(
+                    severity: .blocker,
+                    message: "Certificate team \(team) differs from the profile team."
+                )
             )
         }
         if !bundleIdentifier.isEmpty, !profile.covers(bundleIdentifier: bundleIdentifier) {
@@ -314,7 +346,6 @@ final class IZCredentialModel {
         if profile.expiresSoon {
             issues.append(IZCredentialIssue(severity: .warning, message: "The profile expires within a week."))
         }
-        pairIssues = issues
         return issues
     }
 
