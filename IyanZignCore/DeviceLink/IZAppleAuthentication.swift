@@ -402,7 +402,7 @@ public actor IZAppleAuthenticationClient {
 
 }
 
-private final class IZRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class IZRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

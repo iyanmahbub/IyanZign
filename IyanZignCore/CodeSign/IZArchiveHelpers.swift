@@ -6,12 +6,13 @@
 //  directory location, ZIP64 extra fields, and the CRC-32 table.
 //
 
+import Compression
 import Foundation
 
 extension IZArchive {
     // MARK: - Helpers
 
-    private static func centralDirectoryRange(in data: Data) throws -> (offset: Int, count: Int) {
+    static func centralDirectoryRange(in data: Data) throws -> (offset: Int, count: Int) {
         let minimumLength = 22
         guard data.count >= minimumLength else {
             throw IZError.signing("container is too small to be a ZIP archive")
@@ -111,7 +112,7 @@ extension IZArchive {
         return (offset, count)
     }
 
-    private static func readDirectoryEntry(_ reader: inout IZBinaryReader) throws -> IZArchiveEntry? {
+    static func readDirectoryEntry(_ reader: inout IZBinaryReader) throws -> IZArchiveEntry? {
         guard reader.remaining >= 46 else { return nil }
         let signature = try reader.readUInt32LittleEndian()
         guard signature == centralDirectoryEntry else { return nil }
@@ -217,14 +218,14 @@ extension IZArchive {
         return result
     }
 
-    private static func safeURL(for path: String, in directory: URL) throws -> URL {
+    static func safeURL(for path: String, in directory: URL) throws -> URL {
         guard !path.hasPrefix("/"), !path.contains("..") else {
             throw IZError.signing("entry \(path) escapes the container root")
         }
         return directory.appendingPathComponent(path)
     }
 
-    private static func compress(_ data: Data) -> Data {
+    static func compress(_ data: Data) -> Data {
         guard !data.isEmpty else { return Data() }
         let capacity = data.count + data.count / 2 + 64
         var output = Data(count: capacity)
@@ -239,7 +240,7 @@ extension IZArchive {
         return output.prefix(written)
     }
 
-    private static func inflate(_ data: Data, expected: Int) throws -> Data {
+    static func inflate(_ data: Data, expected: Int) throws -> Data {
         guard !data.isEmpty else { return Data() }
         guard expected > 0 else { return Data() }
         var output = Data(count: expected)
