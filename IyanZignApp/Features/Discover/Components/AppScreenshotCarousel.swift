@@ -23,7 +23,7 @@ struct AppScreenshotCarousel: View {
                             case .success(let image):
                                 image
                                     .resizable()
-                                    .aspectRatio(contentMode: .fit)
+                                    .scaledToFit()
                             case .failure:
                                 Image(systemName: "photo")
                                     .font(.largeTitle)

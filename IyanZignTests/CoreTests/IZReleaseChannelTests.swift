@@ -5,8 +5,8 @@
 //  Release-channel membership and semantic version ordering.
 //
 
-import XCTest
 @testable import IyanZignCore
+import XCTest
 
 final class IZReleaseChannelTests: XCTestCase {
     func testStableAcceptsOnlyStableEntries() {
@@ -29,7 +29,7 @@ final class IZReleaseChannelTests: XCTestCase {
             "1.0.0-rc.1",
             "1.0.0",
             "1.0.1",
-            "1.1.0",
+            "1.1.0"
         ].compactMap(IZSemanticVersion.init)
         XCTAssertEqual(versions, versions.sorted())
         XCTAssertEqual(versions.first, IZSemanticVersion("1.0.0-beta.1"))

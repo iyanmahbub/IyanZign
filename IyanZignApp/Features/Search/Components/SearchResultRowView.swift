@@ -10,7 +10,7 @@ import SwiftUI
 struct SearchResultRowView: View {
     let title: String
     let subtitle: String
-    var iconURL: URL? = nil
+    var iconURL: URL?
     var systemImage: String = "app.dashed"
 
     var body: some View {

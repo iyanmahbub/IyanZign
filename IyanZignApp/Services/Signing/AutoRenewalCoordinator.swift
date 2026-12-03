@@ -230,7 +230,6 @@ struct IZReleaseAsset: Decodable, Sendable {
     let sha256: String?
 }
 
-
 extension JSONDecoder {
     static var izFeedDecoder: JSONDecoder {
         JSONDecoder()

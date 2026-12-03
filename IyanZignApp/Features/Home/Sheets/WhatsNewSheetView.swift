@@ -73,7 +73,7 @@ struct WhatsNewSheetView: View {
                 title: "Privacy, plainly stated",
                 detail: "Zero telemetry. Support bundles contain only an allowlisted diagnostics " +
                     "summary and are exported as a ZIP you control."
-            ),
+            )
         ]
     }
 

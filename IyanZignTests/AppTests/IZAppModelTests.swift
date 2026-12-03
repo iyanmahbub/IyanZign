@@ -5,8 +5,8 @@
 //  Application-level state, release parsing, and local presentation rules.
 //
 
-import XCTest
 @testable import IyanZign
+import XCTest
 
 @MainActor
 final class IZAppModelTests: XCTestCase {
