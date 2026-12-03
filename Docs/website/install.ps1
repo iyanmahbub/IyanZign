@@ -34,7 +34,7 @@
     Do not prompt for confirmation.
 
 .EXAMPLE
-    irm https://<owner>.github.io/<repo>/install.ps1 | iex
+    irm https://<owner>.github.io/<repo>/website/install.ps1 | iex
 
 .EXAMPLE
     .\install.ps1 -Version v1.0.0-beta.1 -VerifyOnly

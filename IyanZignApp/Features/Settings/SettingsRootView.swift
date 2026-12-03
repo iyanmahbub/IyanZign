@@ -52,6 +52,13 @@ struct IZSettingsHubView: View {
                 }
                 LabeledContent("Tunnel", value: model.tunnelActive ? "Active" : "Stopped")
             }
+            Section("Notifications") {
+                NavigationLink {
+                    NotificationSettingsView()
+                } label: {
+                    Label("Notifications", systemImage: "bell.badge")
+                }
+            }
             Section("Data") {
                 NavigationLink {
                     BackupSettingsView()

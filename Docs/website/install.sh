@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # IyanZign installer for macOS and Linux.
 #
-#   curl -fsSL https://<owner>.github.io/<repo>/install.sh | bash
+#   curl -fsSL https://<owner>.github.io/<repo>/website/install.sh | bash
 #
 # The script resolves the active repository, downloads the latest published
 # versioned .ipa, verifies its SHA-256 digest against the release manifest, and

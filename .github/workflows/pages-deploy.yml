@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$(tr -d '[:space:]' < Config/VERSION)"
-          for script in Docs/install.sh Docs/install.ps1; do
+          for script in Docs/website/install.sh Docs/website/install.ps1; do
             sed -i "s|__REPOSITORY__|${SITE_REPOSITORY}|g; s|__VERSION__|${tag}|g" "$script"
             grep -q "$SITE_REPOSITORY" "$script"
             grep -q "$tag" "$script"

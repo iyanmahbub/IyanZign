@@ -147,14 +147,14 @@ install on the connected device.
 ### macOS and Linux
 
 ```bash
-curl -fsSL https://iyanmahbub.github.io/IyanZign/install.sh | bash
+curl -fsSL https://iyanmahbub.github.io/IyanZign/website/install.sh | bash
 ```
 
 The script resolves the repository from the page that served it. To inspect it
 first, or to pass options, download it and run it locally:
 
 ```bash
-curl -fsSL https://iyanmahbub.github.io/IyanZign/install.sh -o install.sh
+curl -fsSL https://iyanmahbub.github.io/IyanZign/website/install.sh -o install.sh
 bash install.sh --verify-only
 bash install.sh --version v1.0.0-beta.1 --device <UDID> --yes
 ```
@@ -175,13 +175,13 @@ Environment equivalents: `IYANZIGN_REPOSITORY`, `IYANZIGN_VERSION`,
 ### Windows
 
 ```powershell
-irm https://iyanmahbub.github.io/IyanZign/install.ps1 | iex
+irm https://iyanmahbub.github.io/IyanZign/website/install.ps1 | iex
 ```
 
 For options, download the script and invoke it with parameters:
 
 ```powershell
-irm https://iyanmahbub.github.io/IyanZign/install.ps1 -OutFile install.ps1
+irm https://iyanmahbub.github.io/IyanZign/website/install.ps1 -OutFile install.ps1
 .\install.ps1 -VerifyOnly
 .\install.ps1 -Version v1.0.0-beta.1 -Device <UDID> -Yes
 ```

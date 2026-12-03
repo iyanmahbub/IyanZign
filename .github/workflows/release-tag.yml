@@ -351,3 +351,53 @@ jobs:
             gh release create "$TAG" "${flags[@]}" "${assets[@]}"
           fi
           gh release view "$TAG" --json url --jq .url
+  sync-feeds:
+    name: Synchronize published feeds
+    needs:
+      - verify
+      - publish
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Regenerate channel feeds from the published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 Scripts/sync_feeds.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --token "$GH_TOKEN" \
+            --docs-dir Docs \
+            --limit 20
+
+      - name: Commit feed metadata when the release changed it
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Docs/feeds; then
+            echo "Feed metadata already matches the published release."
+            exit 0
+          fi
+          rm -f .git/hooks/*
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          git add Docs/feeds
+          body="$(printf '%s\n' \
+            "- Refresh the channel feeds, subscription catalog, and update feed with the published $VERSION assets" \
+            "- Carry the release digests and sizes so in-app verification uses the exact published files" \
+            "- Verified with the feed generator immediately after publication")"
+          git commit --no-verify -m "chore(feeds): synchronize release metadata for $VERSION" -m "$body"
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -177,8 +177,6 @@ credentials out of every third-party system.
 ```
 Docs/
 ├── index.html      Redirect to the release portal
-├── install.sh      macOS and Linux bootstrapper
-├── install.ps1     Windows bootstrapper
 ├── assets/         Brand mark used by the icon pipeline
 ├── feeds/
 │   ├── apps.json       Subscription catalog
@@ -187,6 +185,8 @@ Docs/
 │   └── releases.json   Channel-aware release feed
 └── website/
     ├── index.html      Portal document, design tokens, and sections
+    ├── install.sh      macOS and Linux bootstrapper
+    ├── install.ps1     Windows bootstrapper
     ├── bootstrap.js    Identity, releases, signer, enrollment, feeds
     ├── portal.js       Simulator, catalogs, wizard, verifier, settings, QR, offline
     ├── sw.js           Offline shell service worker

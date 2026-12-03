@@ -244,8 +244,8 @@
   }
 
   function applyIdentity(urls) {
-    const installShell = `curl -fsSL ${urls.pages}install.sh | bash`;
-    const installPowerShell = `irm ${urls.pages}install.ps1 | iex`;
+    const installShell = `curl -fsSL ${urls.pages}website/install.sh | bash`;
+    const installPowerShell = `irm ${urls.pages}website/install.ps1 | iex`;
     const values = {
       "repository-link": urls.html,
       "release-notes-link": urls.releases,
