@@ -21,12 +21,12 @@ extension IZAppSigner {
         )
     }
 
-    private struct Counters {
+    struct Counters {
         var binaries = 0
         var slices = 0
     }
 
-    private struct BinaryTarget {
+    struct BinaryTarget {
         let url: URL
         let isMain: Bool
         let entitlements: Data?
@@ -43,7 +43,7 @@ extension IZAppSigner {
         return root
     }
 
-    private struct Unpacked {
+    struct Unpacked {
         /// Directory that holds `Payload` and any sibling metadata.
         let root: URL
         /// `Payload` directory of the package.
@@ -332,7 +332,7 @@ extension IZAppSigner {
     /// The resource directory is re-sealed here and compared with the digest the
     /// caller supplied, so a bundle mutated mid-signature is rejected rather
     /// than sealed with a digest that no longer matches.
-    private struct SliceRequest {
+    struct SliceRequest {
         let url: URL
         let identifier: String
         let isMain: Bool
