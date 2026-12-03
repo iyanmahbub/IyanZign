@@ -138,6 +138,11 @@ struct IZSRPInteger: Equatable, Sendable {
         return value
     }
 
+    /// Compound subtraction, defined so `-=` is available where it reads better.
+    static func -= (left: inout IZSRPInteger, right: IZSRPInteger) {
+        left = left - right
+    }
+
     static func + (left: IZSRPInteger, right: IZSRPInteger) -> IZSRPInteger {
         let count = max(left.limbs.count, right.limbs.count)
         var result = [UInt32](repeating: 0, count: count + 1)
@@ -227,7 +232,7 @@ struct IZSRPInteger: Equatable, Sendable {
         }
         var remainder = self
         while remainder >= modulus {
-            remainder = remainder - modulus
+            remainder -= modulus
         }
         return remainder
     }

@@ -91,7 +91,7 @@ extension IZAppModel {
         app: IZVirtualApp,
         version: String,
         previousVersion: String?
-    ) -> IZInstallOperation {
+    ) async -> IZInstallOperation {
         var record = operation(for: key)
         record.phase = .succeeded
         record.stage = .ready
@@ -99,7 +99,7 @@ extension IZAppModel {
         record.detail = "Installed"
         record.resultURL = package
         installOperations[key] = record
-        applications = runtime.installedApplications()
+        applications = await runtime.installedApplications()
         publishSharedState()
         if let previousVersion {
             updatePreferences.record(
@@ -153,7 +153,7 @@ extension IZAppModel {
             record.detail = "Installing"
             installOperations[key] = record
             let app = try await runtime.install(package: package)
-            record = finishInstall(
+            record = await finishInstall(
                 key: key,
                 package: package,
                 app: app,
