@@ -16,11 +16,11 @@ struct IyanZignApp: App {
     private var appDelegate
     #endif
 
-    @State private var model = IZAppModel()
-    @State private var catalog = IZCatalogModel()
-    @State private var credentials = IZCredentialModel()
-    @State private var preferences = IZTabPreferences()
-    @State private var automation = AutoRenewalCoordinator()
+    @State private var model: IZAppModel?
+    @State private var catalog: IZCatalogModel?
+    @State private var credentials: IZCredentialModel?
+    @State private var preferences: IZTabPreferences?
+    @State private var automation: AutoRenewalCoordinator?
     @AppStorage("IZThemeChoice")
     private var theme = IZThemeChoice.system.rawValue
 
@@ -28,33 +28,45 @@ struct IyanZignApp: App {
         (IZThemeChoice(rawValue: theme) ?? .system).colorScheme
     }
 
+    init() {
+        guard !Self.isRunningUnitTests else {
+            return
+        }
+        _model = State(initialValue: IZAppModel())
+        _catalog = State(initialValue: IZCatalogModel())
+        _credentials = State(initialValue: IZCredentialModel())
+        _preferences = State(initialValue: IZTabPreferences())
+        _automation = State(initialValue: AutoRenewalCoordinator())
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootTabView()
-                .environment(model)
-                .environment(catalog)
-                .environment(credentials)
-                .environment(preferences)
-                .environment(automation)
-                .preferredColorScheme(preferredColorScheme)
-                .onOpenURL { url in
-                    model.open(url)
-                    Task {
-                        await route(url)
+            if let model, let catalog, let credentials, let preferences, let automation {
+                RootTabView()
+                    .environment(model)
+                    .environment(catalog)
+                    .environment(credentials)
+                    .environment(preferences)
+                    .environment(automation)
+                    .preferredColorScheme(preferredColorScheme)
+                    .onOpenURL { url in
+                        model.open(url)
+                        Task {
+                            await route(url)
+                        }
                     }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .izQuickAction)) { note in
-                    guard let raw = note.object as? String else {
-                        return
+                    .onReceive(NotificationCenter.default.publisher(for: .izQuickAction)) { note in
+                        guard let raw = note.object as? String else {
+                            return
+                        }
+                        model.quickAction = IZQuickAction(rawValue: raw)
                     }
-                    model.quickAction = IZQuickAction(rawValue: raw)
-                }
-                .task {
-                    guard !Self.isRunningUnitTests else {
-                        return
+                    .task {
+                        await catalog.loadStarterSources()
                     }
-                    await catalog.loadStarterSources()
-                }
+            } else {
+                Text("Running unit tests")
+            }
         }
     }
 
@@ -63,6 +75,9 @@ struct IyanZignApp: App {
     }
 
     private func route(_ url: URL) async {
+        guard let model, let credentials, let catalog else {
+            return
+        }
         if let link = IZDeepLink(url: url) {
             switch link.action {
             case .install(let remote):
