@@ -175,7 +175,7 @@ public actor IZAppSigner {
             signedSlices: counters.slices,
             profileName: "Permanent trust",
             teamIdentifier: "ad-hoc",
-            revocation: .unknown,
+            revocation: .unchecked,
             injectedLibraries: [],
             outputURL: output,
             packageBytes: packageBytes

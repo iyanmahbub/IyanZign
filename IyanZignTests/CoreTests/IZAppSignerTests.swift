@@ -71,7 +71,13 @@ final class IZAppSignerTests: XCTestCase {
         let commandCount = try reader.readUInt32()
         let commandBytes = try reader.readUInt32()
         XCTAssertEqual(commandCount, 4, "one load command must be added")
-        XCTAssertEqual(commandBytes, 320, "the command table must grow by the aligned command size")
+        let injectedBytes = 24 + library.utf8.count + 1
+        let alignedBytes = (injectedBytes + 7) / 8 * 8
+        XCTAssertEqual(
+            commandBytes,
+            240 + alignedBytes,
+            "the command table must grow by the padded command size"
+        )
         _ = try IZMachO.signatureSlot(in: injected)
     }
 
