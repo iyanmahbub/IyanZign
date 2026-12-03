@@ -133,7 +133,9 @@ struct PackageIntegrityView: View {
         Form {
             Section("Expected checksum") {
                 TextField("64-character SHA-256", text: $expectedDigest)
+                    #if os(iOS)
                     .textInputAutocapitalization(.never)
+                    #endif
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
                 Text(

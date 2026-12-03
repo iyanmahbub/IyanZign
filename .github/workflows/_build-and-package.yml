@@ -311,10 +311,12 @@ jobs:
           # the failure readable without downloading the job log.
           annotate() {
             local log="$1"
-            { grep -E "(error|warning): " "$log" | head -n 40 | while IFS= read -r line; do
+            { grep -E "(error|warning|failed|failure|XCTAssert|crash|signal): " "$log" | head -n 40 | while IFS= read -r line; do
               printf '::error::%s\n' "$(printf '%s' "$line" | cut -c1-900)"
             done; } || true
-            tail -n 60 "$log" || true
+            tail -n 25 "$log" | while IFS= read -r line; do
+              printf '::error::log tail: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done || true
           }
           invoke() {
             local log="$RUNNER_TEMP/xcodebuild.log"
