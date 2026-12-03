@@ -138,7 +138,7 @@ final class IZCatalogModel {
     /// Sources the user added, in the order they were added.
     private(set) var sources: [IZSavedSource] = []
     /// Merged catalog of everything the sources serve.
-    private(set) var catalog: IZCatalog = IZCatalog.empty
+    private(set) var catalog: IZCatalog = .empty
     /// Whether a fetch is running.
     private(set) var isBusy = false
     /// One-line result of the last operation.
@@ -379,6 +379,29 @@ final class IZCatalogModel {
         }
         let loads = await service.loads(for: active.map(\.url))
         let now = Date()
+        let feeds = absorb(loads, at: now)
+        let names = Dictionary(
+            active.map { ($0.url.absoluteString, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let merged = IZCatalogBuilder.build(feeds)
+            .replacingSourceNames(names)
+        catalog = merged
+        lastUpdated = now
+        let healthyCount = loads.filter(\.isHealthy).count
+        if merged.entries.isEmpty {
+            statusMessage = "No reachable source served applications; offline sources were skipped."
+        } else {
+            statusMessage = "\(merged.entries.count) apps from \(healthyCount) of \(active.count) sources."
+        }
+    }
+
+    /// Fold one refresh's loads into the health map and the offline cache.
+    ///
+    /// A load that returned a feed is persisted and reported healthy; a load
+    /// that failed falls back to the stored snapshot and is reported
+    /// unreachable so the interface never implies a live result it did not get.
+    private func absorb(_ loads: [RepositoryFeedService.Load], at now: Date) -> [IZSourceFeed] {
         var feeds: [IZSourceFeed] = []
         for load in loads {
             let key = load.url.absoluteString
@@ -406,20 +429,7 @@ final class IZCatalogModel {
                 )
             }
         }
-        let names = Dictionary(
-            active.map { ($0.url.absoluteString, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let merged = IZCatalogBuilder.build(feeds)
-            .replacingSourceNames(names)
-        catalog = merged
-        lastUpdated = now
-        let healthyCount = loads.filter(\.isHealthy).count
-        if merged.entries.isEmpty {
-            statusMessage = "No reachable source served applications; offline sources were skipped."
-        } else {
-            statusMessage = "\(merged.entries.count) apps from \(healthyCount) of \(active.count) sources."
-        }
+        return feeds
     }
 
     /// Forget cached feeds and fetch again.

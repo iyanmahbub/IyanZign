@@ -355,6 +355,9 @@ struct IZLibraryView: View {
 
     @ViewBuilder private var cleanupSection: some View {
         let candidates = model.cleanupCandidates
+        // `candidates` is a (count, bytes) tally, so there is no collection to
+        // ask for emptiness.
+        // swiftlint:disable:next empty_count
         if candidates.count > 0 {
             Section("Storage") {
                 Button {

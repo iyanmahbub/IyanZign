@@ -114,7 +114,7 @@ struct IZStoredCredentials: Codable, Sendable, Equatable {
     /// Chain that accompanies an issued certificate.
     var issuedCertificateChain: [Data] = []
     /// Keychain tag of the private key that pairs with the issued certificate.
-    var issuedPrivateKeyTag: String? = nil
+    var issuedPrivateKeyTag: String?
 
     /// Whether any signing certificate is present.
     var hasCertificate: Bool {

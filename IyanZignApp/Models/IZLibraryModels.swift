@@ -177,7 +177,7 @@ actor IZArtifactIndexer {
                 continue
             }
             let commandCount = Int(read32(bytes, 16))
-            var offset = bytes.count > 0 && bytes[0] == 0xCF ? 32 : 28
+            var offset = !bytes.isEmpty && bytes[0] == 0xCF ? 32 : 28
             if bytes.prefix(4) == [0xCE, 0xFA, 0xED, 0xFE] {
                 offset = 28
             }

@@ -232,20 +232,7 @@ extension IZAppModel {
             let app = try await runtime.install(package: output)
             applications = await runtime.installedApplications()
             recordSignature(of: report, app: app, output: output, profileFacts: profileFacts)
-            signingQueue[index].stage = .ready
-            signingQueue[index].progress = 1
-            signingQueue[index].detail = "Installed"
-            statusMessage = "Signed and installed \(app.displayName)."
-            recordActivity(
-                kind: .sign,
-                title: "Signed \(app.displayName)",
-                detail: report.bundleIdentifier
-            )
-            recordActivity(
-                kind: .install,
-                title: "Installed \(app.displayName)",
-                detail: "\(report.signedBinaries) binaries · \(report.signedSlices) slices"
-            )
+            completeQueueItem(at: index, app: app, report: report)
         } catch {
             IZOperationActivityCenter.shared.finish(stage: "Failed", failed: true)
             signingQueue[index].stage = .failed
@@ -258,6 +245,31 @@ extension IZAppModel {
                 succeeded: false
             )
         }
+    }
+
+    /// Close out one queue item after its package installed successfully.
+    ///
+    /// Kept separate from the signing body so the pipeline reads as one
+    /// sequence of stages, and so the success bookkeeping stays in one place.
+    private func completeQueueItem(
+        at index: Int,
+        app: IZVirtualApp,
+        report: IZPackageSignReport
+    ) {
+        signingQueue[index].stage = .ready
+        signingQueue[index].progress = 1
+        signingQueue[index].detail = "Installed"
+        statusMessage = "Signed and installed \(app.displayName)."
+        recordActivity(
+            kind: .sign,
+            title: "Signed \(app.displayName)",
+            detail: report.bundleIdentifier
+        )
+        recordActivity(
+            kind: .install,
+            title: "Installed \(app.displayName)",
+            detail: "\(report.signedBinaries) binaries · \(report.signedSlices) slices"
+        )
     }
 
     /// Sign the preflighted package, falling back to a CoreTrust export when the

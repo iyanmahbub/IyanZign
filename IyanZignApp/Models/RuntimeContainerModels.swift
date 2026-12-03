@@ -61,7 +61,6 @@ enum IZInstallStage: String, Sendable, Equatable, CaseIterable {
     }
 }
 
-
 /// Lifecycle shared by background operations.
 enum IZOperationPhase: String, Sendable, Equatable, CaseIterable {
     case idle

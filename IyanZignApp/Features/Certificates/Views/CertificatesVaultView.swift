@@ -7,6 +7,7 @@
 //  in the keychain; the screen only ever shows facts.
 //
 
+import IyanZignCore
 import SwiftUI
 import UniformTypeIdentifiers
 
