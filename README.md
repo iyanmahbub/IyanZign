@@ -261,7 +261,7 @@ IyanZign/
 ```bash
 git clone https://github.com/iyanmahbub/IyanZign.git
 cd IyanZign
-make setup      # prints toolchain versions and clears the git hooks directory
+make setup      # prints toolchain versions and verifies repository setup
 make project    # generates IyanZign.xcodeproj from project.yml
 make help       # lists every target
 ```
