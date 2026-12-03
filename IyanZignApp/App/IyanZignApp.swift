@@ -71,7 +71,10 @@ struct IyanZignApp: App {
     }
 
     private static var isRunningUnitTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else {
+            return false
+        }
+        return ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     private func route(_ url: URL) async {

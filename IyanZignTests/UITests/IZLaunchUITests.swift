@@ -15,9 +15,16 @@ final class IZLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testLaunchShowsTheCommandCenter() {
+    private static func launchApplication() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-IZOnboardingComplete", "YES"]
         app.launch()
+        return app
+    }
+
+    @MainActor
+    func testLaunchShowsTheCommandCenter() {
+        let app = Self.launchApplication()
         let homeTab = app.tabBars.buttons["Home"]
         XCTAssertTrue(homeTab.waitForExistence(timeout: 60), "the home tab must appear after launch")
         XCTAssertTrue(
@@ -28,8 +35,7 @@ final class IZLaunchUITests: XCTestCase {
 
     @MainActor
     func testEveryDefaultTabIsReachable() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Self.launchApplication()
         let tabs = app.tabBars.buttons
         XCTAssertTrue(tabs["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
         for title in ["Discover", "Sources", "Library", "Certificates"] {
@@ -45,8 +51,7 @@ final class IZLaunchUITests: XCTestCase {
 
     @MainActor
     func testCertificatesScreenOffersImport() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Self.launchApplication()
         let certificatesTab = app.tabBars.buttons["Certificates"]
         XCTAssertTrue(certificatesTab.waitForExistence(timeout: 60), "the tab bar must exist")
         certificatesTab.tap()
@@ -58,8 +63,7 @@ final class IZLaunchUITests: XCTestCase {
 
     @MainActor
     func testSettingsOpensFromTheToolbarAndListsTabs() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Self.launchApplication()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
         let gear = app.buttons["Settings"]
         XCTAssertTrue(gear.waitForExistence(timeout: 20), "the toolbar must offer settings")
@@ -82,8 +86,7 @@ final class IZLaunchUITests: XCTestCase {
 
     @MainActor
     func testSourcesScreenOffersAnEntryPoint() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Self.launchApplication()
         let sourcesTab = app.tabBars.buttons["Sources"]
         XCTAssertTrue(sourcesTab.waitForExistence(timeout: 60), "the tab bar must exist")
         sourcesTab.tap()
@@ -97,8 +100,7 @@ final class IZLaunchUITests: XCTestCase {
 
     @MainActor
     func testSearchReachesTheWholeCatalog() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Self.launchApplication()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
         let search = app.buttons["Search All"]
         XCTAssertTrue(search.waitForExistence(timeout: 20), "search must be one tap away")
