@@ -24,16 +24,28 @@ WANTED_KEYS = {
 MAX_LINES = 200
 
 
+def unwrap(value: Any) -> str | None:
+    """Read the string payload used by both xcresult JSON schemas."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("_value"), str):
+        return value["_value"]
+    return None
+
+
 def collect(value: Any, lines: list[str]) -> None:
     """Collect human-readable values from the xcresult JSON tree."""
     if isinstance(value, dict):
+        node_type = unwrap(value.get("nodeType"))
+        name = unwrap(value.get("name"))
+        result = unwrap(value.get("result"))
+        if result in {"Failed", "Failure"} or node_type == "Failure Message":
+            lines.append(f"{node_type or 'result'}: {name or ''} [{result or ''}]")
         for key, child in value.items():
-            if (
-                key in WANTED_KEYS
-                and isinstance(child, dict)
-                and isinstance(child.get("_value"), str)
-            ):
-                lines.append(f"{key}: {child['_value']}")
+            if key in WANTED_KEYS:
+                text = unwrap(child)
+                if text:
+                    lines.append(f"{key}: {text}")
             else:
                 collect(child, lines)
     elif isinstance(value, list):

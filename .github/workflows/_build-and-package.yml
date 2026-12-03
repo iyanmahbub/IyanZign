@@ -334,10 +334,12 @@ jobs:
                   > "$RUNNER_TEMP/xcresult.json" 2>/dev/null || true
                 python3 Scripts/xcresult_diagnostics.py "$RUNNER_TEMP/xcresult.json" "$diagnostics"
               fi
-              find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' -print 2>/dev/null                 | sort | tail -n 3 | while IFS= read -r report; do
+              find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' -print 2>/dev/null \
+                | sort | tail -n 3 | while IFS= read -r report; do
                     printf '\n--- %s ---\n' "$(basename "$report")" >> "$diagnostics"
                     head -n 140 "$report" >> "$diagnostics"
                   done
+              cp "$diagnostics" "$GITHUB_WORKSPACE/xcode-diagnostics.log" 2>/dev/null || true
               annotate "$log"
             fi
             return "$status"
@@ -388,11 +390,14 @@ jobs:
         shell: bash
         run: |
           diagnostics="$RUNNER_TEMP/xcode-diagnostics.log"
+          if [[ ! -s "$diagnostics" && -s "$GITHUB_WORKSPACE/xcode-diagnostics.log" ]]; then
+            diagnostics="$GITHUB_WORKSPACE/xcode-diagnostics.log"
+          fi
           if [[ ! -s "$diagnostics" ]]; then
             echo "::error::No Xcode diagnostic file was captured."
             exit 0
           fi
-          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection" \
+          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason|Test Case|Failure Message):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection" \
               "$diagnostics" | head -n 8; tail -n 4 "$diagnostics"; } \
             | while IFS= read -r line; do
                 printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
