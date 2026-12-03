@@ -21,8 +21,9 @@ Source identity (what the content still references), in order of precedence:
        and each distinct stale pair is rewritten
 
 Scope (text files only, binary files are skipped):
-    README.md, LICENSE, project.yml, AGENTS.md, .cursorrules,
-    CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, Makefile,
+    README.md, LICENSE, project.yml, AGENTS.md, Config/cursorrules,
+    Docs/CONTRIBUTING.md, Docs/SECURITY.md, Docs/CODE_OF_CONDUCT.md,
+    Docs/CHANGELOG.md, Makefile,
     .github/**/*.md, .github/ISSUE_TEMPLATE/*.yml, Scripts/*.py, Docs/**
 
 Replacements, applied in order for each stale identity:
@@ -45,7 +46,7 @@ Two further identities follow the rename, both derived rather than written down:
     * Author identity. ``https://api.github.com/users/<owner>`` supplies the
       owner's display name and numeric identifier, so the copyright holder in
       ``LICENSE``, the maintainer line in ``README.md``, the enforcement contact
-      in ``CODE_OF_CONDUCT.md``, and the footer in ``Docs/index.html`` track the
+      in ``CODE_OF_CONDUCT.md``, and the footer in ``Docs/website/index.html`` track the
       new owner. Without API access, pass --author-name and --owner-id.
 
 The bundle identifier and the product slug are never touched; only the hosting
@@ -86,11 +87,11 @@ DEFAULT_SCOPE = [
     "LICENSE",
     "project.yml",
     "AGENTS.md",
-    ".cursorrules",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "CODE_OF_CONDUCT.md",
-    "CHANGELOG.md",
+    "Config/cursorrules",
+    ".github/CONTRIBUTING.md",
+    ".github/SECURITY.md",
+    ".github/CODE_OF_CONDUCT.md",
+    "Docs/CHANGELOG.md",
     "Makefile",
 ]
 DEFAULT_SCOPE_GLOBS = [
@@ -98,11 +99,10 @@ DEFAULT_SCOPE_GLOBS = [
     ".github/ISSUE_TEMPLATE/*.yml",
     "Scripts/*.py",
     "Docs/**/*",
-    "IyanZign/**/*.md",
+    "IyanZignApp/**/*.md",
     "IyanZignCore/**/*.md",
     "IyanZignShared/**/*.md",
     "IyanZignTests/**/*.md",
-    "IyanZignUITests/**/*.md",
     "Extensions/**/*.md",
     "Resources/**/*.md",
 ]

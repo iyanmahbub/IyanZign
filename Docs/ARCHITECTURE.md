@@ -18,13 +18,13 @@ agent-facing standards in `AGENTS.md`.
 4. **Every release is verified twice.** The release pipeline validates what it
    exports, and an independent workflow re-validates what was published.
 5. **Zero footprint.** Strict, idiomatic English; no external project names,
-   no upstream fork mentions, no automated-tool attribution.
+   no lineage claims, and no automated-tool attribution.
 6. **Credentials stay on the device.** Signing identities, passwords, and
    provisioning profiles are processed in the browser and on the installation
    host. No server component exists to receive them.
-7. **Zero origin hints.** The repository links to no other project, clones no
-   other repository, and credits no tool for its content. The rule is enforced
-   by the `origin_hints` preflight check, which exempts only the license text.
+7. **Zero origin hints.** The repository links only to itself and credits no
+   tool for its content. The rule is enforced by the `origin_hints` preflight
+   check, which exempts only the license text.
 
 ## Product Identifiers
 
@@ -33,14 +33,14 @@ agent-facing standards in `AGENTS.md`.
 | Bundle identifier   | `com.iyanzign.app`       | App identity across iOS, iPadOS, and macOS         |
 | URL scheme          | `iyanzign://`            | Deep links and inter-application routing           |
 | App Group           | `group.com.iyanzign.app` | Shared container for extensions and widgets        |
-| Marketing version   | `VERSION` file           | Single source of truth for `CFBundleShortVersionString` |
+| Release version     | `Config/VERSION` file           | Full semantic version, including any prerelease suffix; `CFBundleShortVersionString` uses the numeric core and `IyanZignReleaseVersion` carries the full value |
 | Build number        | commit count             | `CFBundleVersion`, derived by the build pipeline   |
 
 ## Layering
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│  IyanZign/         Application target                                     │
+│  IyanZignApp/  Application target                                     │
 │  App, Features, Models, Services, and Resources; SwiftUI scenes, routing,  │
 │  one observable state object (@MainActor)                                  │
 ├──────────────────────────────────────────────────────────────────────────┤
@@ -52,7 +52,7 @@ agent-facing standards in `AGENTS.md`.
 │  App Group identifier, the shared snapshot, and the share-sheet inbox      │
 ├──────────────────────────────────────────────────────────────────────────┤
 │  IyanZignCore/     Engine framework                                       │
-│  Support, Network, Signer, Runtime, Tunnel, JIT, and Backup modules; the   │
+│  Support, MachO, CodeSign, SandboxRuntime, DeviceLink, and Backup modules; the   │
 │  framework is the only place a binary format or a device socket is touched │
 ├──────────────────────────────────────────────────────────────────────────┤
 │  Platform          Swift 6 runtime                                        │
@@ -70,12 +70,12 @@ constructed inside the views.
 
 | Module      | Responsibility                                                                                        |
 | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `Support/`  | Failure type and codes, diagnostics, bounds-checked big-endian reader/writer, DER, digests, HTTP, sockets, Keychain helpers |
-| `Network/`  | Pairing records, mux and lockdown clients, file service, installation proxy, anisette client with multi-server failover, developer portal client, App ID quota ledger |
-| `Signer/`   | Mach-O parsing and rewriting, CodeDirectory construction, X.509 and PKCS#12 identities, CMS detached signatures, provisioning profiles, OCSP, ZIP archives, library injection, and the signing engine |
-| `Runtime/`  | Virtual installations: bundle identity rewriting, per-application containers, isolated defaults and Keychain groups, dynamic payload loading |
-| `Tunnel/`   | Loopback packet tunnel: configuration, network settings, TCP relay, checksums, and the Network Extension provider |
-| `JIT/`      | Developer disk image and cryptex mounting, debug server session, and the healer that sequences them |
+| `Support/`  | Failure type and codes; `Diagnostics/` holds structured events, `Cryptography/` holds DER, digests, and Keychain helpers, `BinaryCodec/` holds the bounds-checked reader and writer, and `Networking/` holds HTTP, sockets, and retry policy |
+| `DeviceLink/` | Pairing records, mux and lockdown clients, file service, installation proxy, anisette client with multi-server failover, developer portal client, App ID quota ledger |
+| `CodeSign/` | Mach-O parsing and rewriting, CodeDirectory construction, X.509 and PKCS#12 identities, CMS detached signatures, provisioning profiles, OCSP, ZIP archives, library injection, and the signing engine |
+| `SandboxRuntime/` | Virtual installations: bundle identity rewriting, per-application containers, isolated defaults and Keychain groups, dynamic payload loading |
+| `DeviceLink/Tunnel/` | Loopback packet tunnel: configuration, network settings, TCP relay, checksums, and the Network Extension provider |
+| `SandboxRuntime/JIT/` | Developer disk image and cryptex mounting, debug server session, and the healer that sequences them |
 | `Backup/`   | AES-GCM sealed `.izbackup` archives for certificates, credentials, feeds, and containers                  |
 
 ### Extension Targets
@@ -99,13 +99,14 @@ Distribution is a fourth plane that touches the package but never the code:
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  Distribution plane                                                      │
-│  Static portal (Docs/index.html, Docs/bootstrap.js)                        │
-│  Installer bootstrappers (Docs/install.sh, Docs/install.ps1)               │
-│  Release feeds (Docs/releases.json, Docs/appcast.xml)                      │
+│  Static portal (Docs/website/index.html, Docs/website/bootstrap.js, Docs/website/portal.js)         │
+│  Installer bootstrappers (Docs/website/install.sh, Docs/website/install.ps1)               │
+│  Release feeds (Docs/feeds/apps.json, Docs/feeds/releases.json, Docs/feeds/appcast.xml)       │
+│  Catalog explorer feed (Docs/feeds/catalogs.json) and offline shell (PWA)         │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-The plane consumes one artifact, `IyanZign.ipa`, and one digest. It has no
+The plane consumes one versioned artifact, `IyanZign-<version>.ipa`, and one digest. It has no
 access to application internals, no server component, and no stored secret.
 
 ## Directory Layout
@@ -113,13 +114,14 @@ access to application internals, no server component, and no stored secret.
 | Path               | Contents                                                                  |
 | ------------------ | ------------------------------------------------------------------------- |
 | `project.yml`      | XcodeGen specification for every target; the project file is generated from it |
-| `IyanZign/`        | Application target: `App/`, `Features/` (Home, Discover, Search, Sources, Library, Studio, Certificates, Settings), `Models/`, `Services/`, `Resources/` |
-| `IyanZignCore/`    | Engine framework: `CoreModule.swift`, `CoreBridge.h`, and the seven modules |
+| `IyanZignApp/` | Application target: `App/`, `DesignSystem/`, `Features/` (Home, Discover, Search, Sources, Library, Studio, Certificates, and Settings with ten domain folders), `Models/`, `Services/`, `Storage/` |
+| `IyanZignCore/`    | Engine framework: `CoreModule.swift`, `CoreBridge.h`, `MachO/`, `CodeSign/`, `SandboxRuntime/`, `DeviceLink/`, `Backup/`, and `Support/` with `Diagnostics/`, `Cryptography/`, `BinaryCodec/`, and `Networking/` |
 | `IyanZignShared/`  | App Group contract: `AppGroupStore.swift` and `SharedModels.swift`         |
 | `Extensions/`      | `IyanZignWidget/`, `IyanZignIntents/`, `IyanZignTunnel/`, `IyanZignShare/` |
-| `Resources/`       | `Entitlements/` with one property list per signed target                   |
-| `IyanZignTests/`   | XCTest suites for the engine modules                                       |
-| `IyanZignUITests/` | XCUITest launch and tab smoke suite                                        |
+| `Resources/` | Asset catalog, app icons, curated sources, and `Entitlements/` with one property list per signed target |
+| `IyanZignTests/CoreTests/`   | XCTest suites for the engine modules                                       |
+| `IyanZignTests/AppTests/` | Application model, release, and integrity tests                                  |
+| `IyanZignTests/UITests/` | XCUITest launch and tab smoke suite                                        |
 | `Scripts/`         | Python release tooling: notes, feeds, package validation                   |
 | `Docs/`            | Published portal, installer bootstrappers, guides, and generated feeds     |
 | `.github/`         | Issue templates, pull request template, Dependabot, and workflows          |
@@ -128,25 +130,22 @@ Every parent directory holds direct files next to its subdirectories. A
 directory whose only child is another directory is a governance violation and
 fails continuous integration.
 
-## Module Integration
+## Module Boundaries
 
-Core engines are synchronized by the `core-integration` workflow:
+The repository uses the following layout directly:
 
-1. The source is named only through repository variables
-   (`CORE_SOURCE_REPOSITORY`, `CORE_SOURCE_REF`, `CORE_TARGET_DIR`,
-   `CORE_SOURCE_SUBDIR`) and, for private sources, the `CORE_SOURCE_TOKEN`
-   secret. Nothing about the source is written into the repository.
-2. `CORE_IDENTIFIER_MAP_JSON` maps every external identifier to its IyanZign
-   counterpart (`{"OldName": "IyanZignName", ...}`). The mapping is applied to
-   file contents and to path components; binary files are copied untouched.
-3. `IyanZignCore/.sync-manifest.json` records the mirrored file list and the source
-   revision. Files that disappear from the source are removed; project-owned
-   files are never touched.
-4. The job verifies that the native layout was mirrored one-to-one and that no
-   residual identifier survived. A mismatch fails the run before any change is
-   proposed.
-5. The result is committed with `git commit --no-verify` using the structured
-   message standard and opened as a pull request for human review.
+1. `IyanZignApp/` holds SwiftUI scenes, feature modules, observable models,
+   services, and local storage. The application target does not implement
+   binary formats or device transports.
+2. `IyanZignCore/` owns every binary and transport boundary. Its public module
+   surface is `CoreModule.swift`; `CoreBridge.h` exposes the C boundary.
+3. `IyanZignShared/` holds only values shared with extensions, and each target
+   in `Extensions/` consumes that contract without reaching into application
+   state.
+4. Resources live outside source directories in `Resources/`, and tests mirror
+   the source split under `IyanZignTests/`.
+5. `project.yml` names exactly these paths, so moving a directory always updates
+   the project specification and its documentation in the same change.
 
 ## Concurrency Model
 
@@ -177,13 +176,22 @@ credentials out of every third-party system.
 
 ```
 Docs/
-├── index.html      Document shell, design tokens, sections
-├── bootstrap.js    Portal runtime: identity, releases, signer, enrollment, feeds
+├── index.html      Redirect to the release portal
 ├── install.sh      macOS and Linux bootstrapper
 ├── install.ps1     Windows bootstrapper
-├── appcast.xml     Update feed
-├── releases.json   Release feed
-└── assets/         Brand mark and static media
+├── assets/         Brand mark used by the icon pipeline
+├── feeds/
+│   ├── apps.json       Subscription catalog
+│   ├── catalogs.json   Curated explorer index
+│   ├── appcast.xml     Update feed
+│   └── releases.json   Channel-aware release feed
+└── website/
+    ├── index.html      Portal document, design tokens, and sections
+    ├── bootstrap.js    Identity, releases, signer, enrollment, feeds
+    ├── portal.js       Simulator, catalogs, wizard, verifier, settings, QR, offline
+    ├── sw.js           Offline shell service worker
+    ├── manifest.json   PWA manifest
+    └── assets/         Brand mark and PWA icons
 ```
 
 ### Portal Runtime
@@ -199,6 +207,14 @@ stages:
 | Local signer         | DER reader, PKCS #12 parser, X.509 reader, archive inspector, manifest writer    |
 | Device enrollment    | Property-list payload generation and browser-readable device facts              |
 | Feed tooling         | `apps.json` builder, validator, and decoder                                     |
+
+`portal.js` extends the page without changing the zero-upload boundary: an
+interactive four-screen simulator, a searchable catalog explorer fed by
+`catalogs.json`, an installer setup wizard, deep-link QR codes generated by a
+first-party encoder, a Web Crypto integrity vault, persistent theme, channel
+and language settings, and a service worker for offline reading. The portal is
+available in English, বাংলা, Español, العربية with right-to-left layout,
+日本語, and Français.
 
 Identity resolution never trusts a hardcoded slug when the hosting environment
 answers first:
@@ -250,7 +266,7 @@ Both bootstrappers implement one contract:
 
 1. Resolve the repository, from the rendered slug, `origin`, or a parameter.
 2. Resolve the release: the latest tag, or the tag given by the operator.
-3. Download `IyanZign.ipa` and compute its SHA-256 digest.
+3. Download the release `.ipa` and compute its SHA-256 digest.
 4. Compare the digest with the release asset digest, or with `SHA256SUMS`.
 5. Request or validate the device pairing record.
 6. Install the verified package, or print the exact command that does.
@@ -265,7 +281,7 @@ for the package itself.
 
 `pages-deploy.yml` publishes `Docs` unchanged except for one build-time step:
 `__REPOSITORY__` is replaced with `${{ github.repository }}` and `__VERSION__`
-with the contents of `VERSION` in the two installer scripts. The published
+with the contents of `Config/VERSION` in the two installer scripts. The published
 bootstrappers therefore always target the repository that served them, while the
 checked-in copies remain repository-agnostic and resolve the slug from `origin`.
 
@@ -305,7 +321,7 @@ automatically. The `repository-sync` job of `pull-request.yml` runs on every
 push to `main` and on same-repository pull requests: it compares
 `${{ github.repository }}` with the identity the documentation still
 references (`Scripts/rebrand_repo.py --check`), and when they differ it runs
-`Scripts/rebrand_repo.py`, which rewrites every clone, SSH, and Pages URL,
+`Scripts/rebrand_repo.py`, which rewrites every repository, SSH, and Pages URL,
 status badge, `<meta name="repository">` tag, and fallback slug, then commits
 the result as a structured, trailer-free commit under the owner-derived
 identity.
@@ -317,7 +333,7 @@ YAML structure and expression contexts of every workflow, workflow references
 shell syntax, Markdown links, the zero-footprint rule, structured commit
 messages (Conventional Commit title, blank line, two to five bullets, no
 trailers; the same rule validates pull request descriptions), dynamic identity (no literal owner in workflows, `AGENTS.md`,
-`.cursorrules`, `Makefile`, or `Scripts/`; a configured noreply address
+`Config/cursorrules`, `Makefile`, or `Scripts/`; a configured noreply address
 belongs to the origin owner), and the absence of active git hooks. `make preflight`
 runs it locally; the governance job of `pull-request.yml` runs it on every
 change and fails the build on any finding. `storage-audit.yml` complements it
@@ -336,11 +352,11 @@ change, and the reusable build workflow also accepts a per-call `runner` input.
 ### Release Flow
 
 ```
-CHANGELOG section + VERSION bump
+Docs/CHANGELOG.md section + Config/VERSION bump
         │
         ▼
 git tag v<VERSION>  ──►  release-tag.yml
-                           │  verify tag == VERSION, changelog present, reachable from main
+                           │  verify tag == Config/VERSION, changelog present, reachable from main
                            │  Release build + tests (iOS, macOS)
                            │  archive ──► export ──► validate_ipa.py ──► SHA256SUMS ──► notarize (macOS)
                            │  release_notes.py ──► GitHub Release
@@ -357,7 +373,7 @@ git tag v<VERSION>  ──►  release-tag.yml
 
 - exactly one `Payload/IyanZign.app` bundle and no unexpected archive roots;
 - `CFBundleIdentifier` equals `com.iyanzign.app`;
-- `CFBundleShortVersionString` equals `VERSION` and `CFBundleVersion` is numeric;
+- `CFBundleShortVersionString` equals the numeric core of `Config/VERSION`, `IyanZignReleaseVersion` carries the full semantic version, and `CFBundleVersion` is numeric;
 - the executable is a Mach-O image for the requested platform, carries a code
   signature load command in every slice, and meets the minimum OS version;
 - `embedded.mobileprovision` parses, matches the bundle identifier, has not
@@ -368,7 +384,7 @@ git tag v<VERSION>  ──►  release-tag.yml
 
 - Unit tests cover every core module; new code carries at least eighty percent
   line coverage.
-- `IyanZignTests/` exercises the signing engine (Mach-O slices, signature-slot
+- `IyanZignTests/CoreTests/` exercises the signing engine (Mach-O slices, signature-slot
   embedding, strong and weak load-command injection, CodeDirectory determinism,
   archive round trips, profile parsing, CoreTrust export), the virtual runtime
   (identifier rewriting, side-by-side copies, cloning, isolated containers and

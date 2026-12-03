@@ -7,13 +7,11 @@
 # hygiene that the type system cannot express on its own.
 
 included:
-  - IyanZign
+  - IyanZignApp
   - IyanZignCore
   - IyanZignShared
-  - IyanZignTests
-  - IyanZignUITests
   - Extensions
-  - Tests
+  - IyanZignTests
 
 excluded:
   - .build

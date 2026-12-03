@@ -29,11 +29,15 @@ APP_GROUP           := group.com.iyanzign.app
 # The hosting identity is derived from the origin remote so that a rename or
 # transfer of the repository never leaves a stale owner or slug behind.
 REMOTE_URL          := $(shell git remote get-url origin 2>/dev/null)
-REPOSITORY          := $(patsubst %.git,%,$(notdir $(REMOTE_URL)))
-OWNER               := $(or $(GITHUB_REPOSITORY_OWNER),$(shell git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#/[^/]*$$##'))
+REPOSITORY          := $(shell git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$$##')
+OWNER               := $(or $(GITHUB_REPOSITORY_OWNER),$(shell printf '%s' '$(REPOSITORY)' | sed -E 's#/[^/]*$$##'))
 
-VERSION_FILE        := VERSION
+VERSION_FILE        := Config/VERSION
 VERSION             := $(shell cat $(VERSION_FILE) 2>/dev/null | tr -d '[:space:]')
+# Apple's bundle version is the numeric core; the release channel travels in
+# the tag, the build metadata, and the generated feed.
+MARKETING_VERSION   := $(shell printf '%s' '$(VERSION)' | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+RELEASE_CHANNEL     := $(shell printf '%s' '$(VERSION)' | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z]+).*/\1/; s/^[0-9]+\.[0-9]+\.[0-9]+$$/stable/')
 BUILD_NUMBER        ?= $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 GIT_SHA             := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 
@@ -63,12 +67,14 @@ XCODEBUILD_TARGET   := $(if $(XCODE_WORKSPACE),-workspace $(XCODE_WORKSPACE),$(i
 
 XCODEBUILD_FLAGS    := -quiet \
                        -derivedDataPath $(DERIVED_DATA) \
-                       MARKETING_VERSION=$(VERSION) \
+                       MARKETING_VERSION=$(MARKETING_VERSION) \
                        CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) \
-                       PRODUCT_BUNDLE_IDENTIFIER=$(BUNDLE_ID)
+                       PRODUCT_BUNDLE_IDENTIFIER=$(BUNDLE_ID) \
+                       IYANZIGN_RELEASE_CHANNEL=$(RELEASE_CHANNEL) \
+                       IYANZIGN_RELEASE_VERSION=$(VERSION)
 
 PYTHON              ?= python3
-SWIFT_SOURCES       := $(shell find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' 2>/dev/null | head -n 1)
+SWIFT_SOURCES       := $(shell find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' 2>/dev/null | head -n 1)
 
 # Guard printed when a build target is invoked before the Xcode project exists.
 define require_xcode
@@ -93,8 +99,9 @@ endef
 # ---------------------------------------------------------------------------
 # Targets
 # ---------------------------------------------------------------------------
-.PHONY: help setup project lint format analyze build build-macos test archive export \
-        validate notes feeds preflight rebrand governance identity commit description version clean
+.PHONY: help setup project icons lint format analyze build build-macos test archive export \
+        validate notes feeds audit-catalogs preflight rebrand governance identity commit description version clean \
+        release-dev release-nightly release-beta release-rc release-stable promote-binary rollback
 
 help: ## Show every available target
 	@awk 'BEGIN { FS = ":.*##"; printf "\nIyanZign %s (build %s, %s)\n\n", "$(VERSION)", "$(BUILD_NUMBER)", "$(GIT_SHA)" } \
@@ -119,17 +126,20 @@ project: ## Generate the Xcode project from project.yml (falls back to a checked
 		exit 1; \
 	fi
 
+icons: ## Render every app-icon appearance and scale from Docs/assets/logo.svg
+	$(PYTHON) Scripts/generate_icons.py
+
 lint: ## Run SwiftLint in strict mode (warnings fail)
 	$(skip_without_sources)
 	$(require_swiftlint)
-	swiftlint lint --strict --quiet
+	swiftlint lint --strict --quiet --config .swiftlint.yml
 
 format: ## Apply automatic style fixes with SwiftLint and swift-format
 	$(skip_without_sources)
 	$(require_swiftlint)
-	swiftlint --fix --quiet
+	swiftlint --fix --quiet --config .swiftlint.yml
 	@if command -v swift-format >/dev/null 2>&1; then \
-		find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
+		find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place; \
 	fi
 
 analyze: project ## Run the static analyzer over every target
@@ -185,8 +195,11 @@ notes: ## Generate release notes from the previous tag to HEAD
 		--output $(BUILD_DIR)/release-notes.md
 	@echo "Release notes written to $(BUILD_DIR)/release-notes.md"
 
-feeds: ## Regenerate the documentation release feed (Docs/releases.json, Docs/appcast.xml)
+feeds: ## Regenerate Docs/feeds/apps.json, Docs/feeds/releases.json, Docs/feeds/appcast.xml, Docs/feeds/catalogs.json
 	$(PYTHON) Scripts/sync_feeds.py --repo $(REPOSITORY) --docs-dir Docs
+
+audit-catalogs: ## Audit and de-duplicate the 84 curated catalog endpoints
+	@$(PYTHON) Scripts/audit_catalogs.py --check
 
 preflight: ## Run every repository policy check (run before every push)
 	@$(PYTHON) Scripts/preflight_check.py
@@ -201,9 +214,9 @@ rebrand: ## Rebrand the hosting identity: make rebrand NEW_OWNER=name NEW_REPO=n
 
 governance: ## Verify repository governance (version, changelog, hooks, history)
 	@rm -f .git/hooks/*
-	@echo '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "VERSION must be semantic (MAJOR.MINOR.PATCH)."; exit 1; }
-	@grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
-	@grep -q '^## \[Unreleased\]' CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks cleared"
+	@echo '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$$' || { echo "VERSION must be semantic (MAJOR.MINOR.PATCH with an optional prerelease)."; exit 1; }
+	@grep -q '^## \[Unreleased\]' Docs/CHANGELOG.md || { echo "Docs/CHANGELOG.md must contain an [Unreleased] section."; exit 1; }
+	@grep -q '^## \[Unreleased\]' Docs/CHANGELOG.md && echo "governance: version $(VERSION), changelog present, hooks cleared"
 	@$(PYTHON) -m compileall -q Scripts && echo "governance: Scripts compile cleanly"
 	@$(PYTHON) Scripts/preflight_check.py --only commits --quiet && echo "governance: structured, trailer-free commit messages"
 	@$(PYTHON) Scripts/preflight_check.py
@@ -230,6 +243,32 @@ description: ## Validate a commit message or pull request description file — m
 
 version: ## Print the current version
 	@echo $(VERSION)
+
+release-dev: ## Dispatch a development package build for the current branch
+	@gh workflow run dev-build.yml --ref "$$(git rev-parse --abbrev-ref HEAD)"
+	@echo "development build requested"
+
+release-nightly: ## Dispatch the nightly snapshot pipeline
+	@gh workflow run nightly-snapshot.yml --ref main
+	@echo "nightly snapshot requested"
+
+release-beta: ## Promote the release train to the next beta prerelease
+	@$(PYTHON) Scripts/release_train.py promote --channel beta
+
+release-rc: ## Promote the release train to the next release candidate
+	@$(PYTHON) Scripts/release_train.py promote --channel rc
+
+release-stable: ## Promote the release train to stable general availability
+	@$(PYTHON) Scripts/release_train.py promote --channel stable
+
+promote-binary: ## Promote exact artifacts without rebuilding (FROM=vX.Y.Z TO=vX.Y.Z)
+	@test -n "$(FROM)" -a -n "$(TO)" || { echo "usage: make promote-binary FROM=vX.Y.Z TO=vX.Y.Z"; exit 2; }
+	@gh workflow run release-tag.yml --ref main -f promote_from="$(FROM)" -f promote_to="$(TO)"
+	@echo "promotion requested: $(FROM) -> $(TO)"
+
+rollback: ## Restore a published version as the active release (TARGET_VERSION=vX.Y.Z)
+	@test -n "$(TARGET_VERSION)" || { echo "usage: make rollback TARGET_VERSION=vX.Y.Z"; exit 2; }
+	@$(PYTHON) Scripts/release_train.py rollback --target-version "$(TARGET_VERSION)"
 
 clean: ## Remove every build product and local cache
 	rm -rf $(BUILD_DIR) $(DERIVED_DATA)

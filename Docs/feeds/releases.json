@@ -1,0 +1,14 @@
+{
+  "project": "IyanZign",
+  "bundle_identifier": "com.iyanzign.app",
+  "repository": "iyanmahbub/IyanZign",
+  "channels": {
+    "stable": [],
+    "rc": [],
+    "beta": [],
+    "alpha": [],
+    "nightly": [],
+    "dev": []
+  },
+  "releases": []
+}

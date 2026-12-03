@@ -6,8 +6,8 @@ using only the Python standard library. A check either passes, fails with
 actionable findings, or is skipped when a prerequisite is unavailable.
 
 Checks
-  version          VERSION holds exactly one semantic version MAJOR.MINOR.PATCH.
-  changelog        CHANGELOG.md opens with the mandated header, keeps an
+  version          Config/VERSION holds exactly one semantic version MAJOR.MINOR.PATCH.
+  changelog        Docs/CHANGELOG.md opens with the mandated header, keeps an
                    [Unreleased] section, and uses well-formed version headings.
   hierarchy        Global Directory Hierarchy Rule: no directory whose only
                    child is another directory.
@@ -43,7 +43,7 @@ Checks
                    validates any message text given with --message-file,
                    which is how pull request descriptions are checked.
   identity         The owner, username, and repository slug are derived, never
-                   written down: workflows, AGENTS.md, .cursorrules, Makefile,
+                   written down: workflows, AGENTS.md, Config/cursorrules, Makefile,
                    CONTRIBUTING.md, and Scripts/ contain no literal owner
                    derived from `git remote get-url origin` (or
                    GITHUB_REPOSITORY_OWNER), and a configured noreply address
@@ -87,11 +87,11 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 APP_NAME = "IyanZign"
-SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 CHANGELOG_HEADER = (
     "# Changelog\n\nAll notable changes to **IyanZign** will be documented in this file.\n"
 )
-CHANGELOG_SECTION = re.compile(r"^## \[(Unreleased|\d+\.\d+\.\d+)\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$", re.M)
+CHANGELOG_SECTION = re.compile(r"^## \[(Unreleased|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$", re.M)
 IGNORED_DIRECTORIES = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__", ".swiftpm"}
 
 YAML_FILES_STATIC = [".github/dependabot.yml", ".swiftlint.yml"]
@@ -105,14 +105,119 @@ FOOTPRINT_TOKENS = [
     r"\bforked from\b",
     r"\bforks? of\b",
     r"\bupstream (?:project|repository|repo|source|codebase|implementation|code)\b",
-    r"\b(?:ported|copied|vendored|taken|borrowed|adapted) from\b",
+    r"\bdownstream (?:project|repository|repo|source|codebase|implementation|code)\b",
+    r"\b(?:ported|copied|vendored|taken|borrowed|adapted|cloned|mirrored) from\b",
     r"\bderived from (?:the )?(?:upstream|original|external|third[- ]party|open[- ]source)\b",
     r"\boriginally (?:from|in|written|developed|created|released)\b",
+    r"\bthird[- ]party repo(?:sitory)?\b",
+    r"\bexternal repo(?:sitory)?\b",
+    r"\breference (?:implementation|app)\b",
+    r"\boriginal (?:author|repo(?:sitory)?)\b",
     r"\b(?:code|implementation|module|engine|logic|component)s? (?:is|was|are|were) (?:a |an )?(?:fork|port|copy|derivative)\b",
     r"\b(?:generated|written|created|produced|reviewed) (?:by|with) (?:an? )?(?:automated|autonomous|machine|neural|language[- ]model)\b",
     r"\b(?:automated|virtual|digital|coding) assistant\b",
     r"\bchatbots?\b",
 ]
+
+# High-signal provenance phrases are assembled from halves so this checker
+# never carries the literal wording it rejects. Generic single words are
+# handled separately for commit messages, where context is unambiguous.
+FOOTPRINT_PHRASE_HALVES = [
+    ("inspired", " by"),
+    ("based", " on"),
+    ("extracted", " from"),
+    ("borrowed", " from"),
+    ("originated", " from"),
+    ("reimplemented", " from"),
+]
+FOOTPRINT_EXEMPT_FILES = {"LICENSE", "LICENSE.md"}
+
+# Origin-hint vocabulary that is rejected in every commit title, commit body,
+# and pull request description. Single words are matched on whole-word
+# boundaries, so ordinary technical vocabulary that merely contains one of
+# them (export, import, support, report, viewport, portable) is unaffected.
+# Benign hardware and networking phrases are masked before the scan.
+ORIGIN_HINT_WORDS = [
+    "port", "ports", "ported", "porting",
+    "copy", "copied", "copying",
+    "clone", "cloned", "cloning",
+    "cherry-pick", "cherry-picked",
+    "fork", "forked", "forking",
+    "upstream", "downstream",
+    "derived", "adapted", "adapting",
+    "mirrored", "vendored", "rebrand", "rebranded",
+]
+ORIGIN_HINT_PHRASE_HALVES = [
+    ("inspired", " by"),
+    ("based", " on"),
+    ("extracted", " from"),
+    ("borrowed", " from"),
+    ("originated", " from"),
+    ("reimplemented", " from"),
+    ("third-party", " repo"),
+    ("third-party", " repository"),
+    ("external", " repo"),
+    ("external", " repository"),
+    ("reference", " implementation"),
+    ("reference", " app"),
+    ("original", " author"),
+    ("original", " repo"),
+    ("original", " repository"),
+]
+ORIGIN_HINT_PHRASES = [first + second for first, second in ORIGIN_HINT_PHRASE_HALVES]
+# Provenance phrases that are rejected in repository files as well as messages.
+# Bare technical vocabulary (for example a TCP port or a file copy) is handled
+# by the message-only list above; these phrases assert where work came from.
+FILE_PROVENANCE_HALVES = [
+    ("inspired", " by"),
+    ("based", " on"),
+    ("extracted", " from"),
+    ("borrowed", " from"),
+    ("originated", " from"),
+    ("reimplemented", " from"),
+    ("ported", " from"),
+    ("cloned", " from"),
+    ("forked", " from"),
+    ("copied", " from"),
+    ("mirrored", " from"),
+    ("rebranded", " from"),
+    ("vendored", " from"),
+    ("third-party", " repo"),
+    ("third-party", " repository"),
+    ("external", " repo"),
+    ("external", " repository"),
+    ("reference", " implementation"),
+    ("reference", " app"),
+    ("original", " author"),
+    ("original", " repo"),
+    ("original", " repository"),
+]
+FILE_PROVENANCE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(first + second) for first, second in FILE_PROVENANCE_HALVES) + r")\b",
+    re.I,
+)
+# Technical contexts in which a word from the list above is ordinary
+# engineering vocabulary rather than a statement of provenance.
+BENIGN_TECHNICAL_PHRASES = [
+    "tcp port", "tcp ports", "udp port", "udp ports",
+    "usb port", "usb ports", "serial port", "serial ports",
+    "network port", "network ports", "listening port", "listening ports",
+    "localhost port", "loopback port", "port number", "port numbers",
+    "port forwarding", "port mapping", "port map",
+]
+ORIGIN_HINT_WORD_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(word) for word in ORIGIN_HINT_WORDS) + r")\b",
+    re.I,
+)
+ORIGIN_HINT_PHRASE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(phrase) for phrase in ORIGIN_HINT_PHRASES) + r")\b",
+    re.I,
+)
+BENIGN_TECHNICAL_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(phrase) for phrase in BENIGN_TECHNICAL_PHRASES) + r")\b",
+    re.I,
+)
+PORT_NUMBER_RE = re.compile(r"\bports?\b(?=\s*(?::|=)?\s*\d)", re.I)
 
 NOREPLY = re.compile(r"^(?:(?P<id>\d+)\+)?(?P<owner>[A-Za-z0-9-]+)@users\.noreply\.github\.com$")
 EXPRESSION_RE = re.compile(r"\$\{\{(.*?)\}\}", re.S)
@@ -129,7 +234,7 @@ KNOWN_TRAILERS = re.compile(
 )
 # Files that must never name the owner literally; documentation elsewhere may
 # carry literal URLs and is rewritten by Scripts/rebrand_repo.py instead.
-IDENTITY_FILES = ["AGENTS.md", ".cursorrules", "Makefile", "CONTRIBUTING.md"]
+IDENTITY_FILES = ["AGENTS.md", "Config/cursorrules", "Makefile", "Docs/CONTRIBUTING.md"]
 IDENTITY_GLOBS = ["Scripts/*.py", ".github/workflows/*.yml", ".github/workflows/*.yaml"]
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HTML_LINK = re.compile(r"""(?:href|src)=["']([^"'#][^"']*)["']""")
@@ -484,22 +589,22 @@ def extract_python_heredocs(script: str) -> List[str]:
 # Checks
 # ---------------------------------------------------------------------------
 def check_version(ctx: Context, check: Check) -> None:
-    path = ctx.root / "VERSION"
+    path = ctx.root / "Config" / "VERSION"
     if not path.is_file():
-        check.fail("VERSION is missing")
+        check.fail("Config/VERSION is missing")
         return
     content = path.read_text(encoding="utf-8")
     if "\n" in content.strip("\n"):
-        check.fail("VERSION must contain exactly one line")
+        check.fail("Config/VERSION must contain exactly one line")
     version = content.strip()
     if not SEMVER.match(version):
-        check.fail(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+        check.fail(f"Config/VERSION must be MAJOR.MINOR.PATCH with an optional prerelease suffix, found {version!r}")
 
 
 def check_changelog(ctx: Context, check: Check) -> None:
-    path = ctx.root / "CHANGELOG.md"
+    path = ctx.root / "Docs" / "CHANGELOG.md"
     if not path.is_file():
-        check.fail("CHANGELOG.md is missing")
+        check.fail("Docs/CHANGELOG.md is missing")
         return
     text = path.read_text(encoding="utf-8")
     if not text.startswith(CHANGELOG_HEADER):
@@ -732,11 +837,14 @@ def commits_in_scope(ctx: Context) -> List[Tuple[str, str, str, str]]:
 
 def check_footprint(ctx: Context, check: Check) -> None:
     tokens = list(FOOTPRINT_TOKENS)
+    tokens.extend(r"\b" + re.escape(first + second) + r"\b" for first, second in FOOTPRINT_PHRASE_HALVES)
     extra = [t.strip() for t in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if t.strip()]
     tokens.extend(re.escape(t) for t in extra)
     pattern = re.compile("|".join(tokens), re.I)
     hits = 0
     for path in tracked_files(ctx):
+        if path.name in FOOTPRINT_EXEMPT_FILES:
+            continue
         if not path.is_file() or not is_text_file(path):
             continue
         try:
@@ -817,6 +925,10 @@ def check_origin_hints(ctx: Context, check: Check) -> None:
                 if not (target.startswith(f"{owner}/{repo}") or target.startswith(f"github.com/{owner}/{repo}")):
                     check.fail(f"{rel}:{number}: clone instruction for another repository ({clone.group('host')})")
                     hits += 1
+            provenance = FILE_PROVENANCE_RE.search(line)
+            if provenance:
+                check.fail(f"{rel}:{number}: provenance phrase {provenance.group(0)!r}")
+                hits += 1
             # The scripts carry the vocabulary of the rule that polices it, so
             # the tool-name rule applies to everything the reader ships.
             if path.relative_to(ctx.root).parts[0] != "Scripts":
@@ -849,12 +961,33 @@ def trailers_in(message: str) -> List[str]:
     return ordered
 
 
+def origin_hint_findings(text: str) -> List[str]:
+    """Return every origin-hint word or phrase found in ``text``.
+
+    Benign hardware and networking phrases are blanked first, then whole-word
+    and phrase matches are collected. External project and author names are
+    never stored in the repository; they arrive at run time through
+    FOOTPRINT_DENYLIST (comma separated) and are matched literally.
+    """
+    masked = BENIGN_TECHNICAL_RE.sub(lambda match: " " * len(match.group(0)), text)
+    masked = PORT_NUMBER_RE.sub(lambda match: " " * len(match.group(0)), masked)
+    hits = [match.group(0) for match in ORIGIN_HINT_WORD_RE.finditer(masked)]
+    hits.extend(match.group(0) for match in ORIGIN_HINT_PHRASE_RE.finditer(masked))
+    extra = [token.strip() for token in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if token.strip()]
+    for token in extra:
+        if re.search(re.escape(token), text, re.I):
+            hits.append(token)
+    # Preserve first-seen order while removing duplicates.
+    return list(dict.fromkeys(hits))
+
+
 def message_findings(message: str) -> Tuple[List[str], int]:
     """Return (problems, bullet count) for a commit or pull request message.
 
     Standard: line one is a Conventional Commit title, line two is blank,
     and the body holds two to five `- ` bullets and nothing else; no
-    trailer appears anywhere.
+    trailer appears anywhere. Origin-hint vocabulary is rejected in both
+    the title and the bullets.
     """
     problems: List[str] = []
     lines = message.strip("\n").split("\n") if message.strip() else [""]
@@ -884,6 +1017,12 @@ def message_findings(message: str) -> Tuple[List[str], int]:
     if trailers:
         names = ", ".join(line.split(":", 1)[0].strip() for line in trailers)
         problems.append(f"trailer(s) present ({names}); commit with `git commit --no-verify -m` and no -s, --signoff, --trailer, or -t")
+    hints = origin_hint_findings(message)
+    if hints:
+        problems.append(
+            "origin-hint vocabulary is prohibited (" + ", ".join(hints) + ");"
+            " describe the work as first-party engineering"
+        )
     return problems, len(bullets)
 
 
@@ -957,8 +1096,8 @@ def check_hooks(ctx: Context, check: Check) -> None:
 # Orchestration
 # ---------------------------------------------------------------------------
 CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
-    ("version", "VERSION holds one semantic version", check_version),
-    ("changelog", "CHANGELOG.md header and sections", check_changelog),
+    ("version", "Config/VERSION holds one semantic version", check_version),
+    ("changelog", "Docs/CHANGELOG.md header and sections", check_changelog),
     ("hierarchy", "Global Directory Hierarchy Rule", check_hierarchy),
     ("yaml_structure", "YAML structure of workflows and templates", check_yaml_structure),
     ("workflow_refs", "Workflow references resolve", check_workflow_refs),

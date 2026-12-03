@@ -79,7 +79,7 @@ this one wins.
 ## 2a. Dynamic Owner and Repository Identity Rule
 
 - The owner name, username, and repository slug are derived, never hardcoded,
-  in `AGENTS.md`, `.cursorrules`, `Makefile`, `Scripts/`, and
+  in `AGENTS.md`, `Config/cursorrules`, `Makefile`, `Scripts/`, and
   `.github/workflows/`. Workflows use `${{ github.repository_owner }}`,
   `${{ github.repository_owner_id }}`, `${{ github.repository }}`, and
   `${{ github.server_url }}`; scripts and `Makefile` variables read
@@ -108,10 +108,32 @@ this one wins.
   configured noreply address belongs to a different owner than the origin
   remote.
 
+
+## 2b. Permanent History and Release Integrity
+
+- Git author identity is always derived from the `origin` remote by
+  `make identity`; a person, username, numeric account id, or email address is
+  never written into a command, script, workflow, document, or configuration
+  file.
+- Any history rewrite keeps the work first-party: every subject and body is
+  re-expressed as original IyanZign engineering, every message follows the
+  Conventional Commit structure, and `.github/dependabot.yml` remains intact.
+- After a rewrite, remove the backup ref with
+  `git update-ref -d refs/original/refs/heads/main` (and any other
+  `refs/original/*` refs), expire reflogs, and prune unreachable objects so the
+  old wording cannot resurface. Verify with `git rev-list --all` before pushing.
+- Publish the rewritten default branch with
+  `git push --force-with-lease origin main`; never force-push a topic branch
+  over another contributor's work.
+- Release tags are annotated and point at the verified commit. The release
+  train is Dev, Nightly, Beta, Release Candidate, then Stable GA. Promotion
+  reuses the exact artifact produced by the earlier stage; a release candidate
+  is never rebuilt from source.
+
 ## 3. Global Directory Hierarchy Rule
 
 Never create single-child nested directories anywhere in the repository
-(`.github/`, `Docs/`, `IyanZign/`, `IyanZignCore/`, `IyanZignShared/`, `Scripts/`). Every parent
+(`.github/`, `IyanZignApp/`, `IyanZignCore/`, `IyanZignShared/`, `Extensions/`, `Resources/`, `IyanZignTests/`, `Docs/`, `Scripts/`, `Config/`). Every parent
 directory must contain direct top-level files alongside its subdirectories so
 that hosting interfaces never collapse folder paths such as `.github/workflows`
 or `Docs/assets` into a single clickable breadcrumb.
@@ -134,7 +156,7 @@ When integrating a core engine from an external source:
    identifiers, `iyanzign://` URL schemes, `group.com.iyanzign.app` groups).
 3. Verify that every runtime path, resource lookup, and module boundary still
    resolves after sanitization before merging.
-4. Record the integration in `CHANGELOG.md` and `Docs/ARCHITECTURE.md`.
+4. Record the integration in `Docs/CHANGELOG.md` and `Docs/ARCHITECTURE.md`.
 
 ## 5. Zero-Footprint Rule
 
@@ -148,6 +170,28 @@ When integrating a core engine from an external source:
   provenance of integrated code.
 - Zero automated-tool attribution in commits, comments, documentation, or
   release notes.
+- Origin-hint vocabulary is rejected in commit titles, commit bodies, pull
+  request text, documentation, comments, and identifiers. The blocked words
+  are: `port`, `ports`, `ported`, `porting`, `copy`, `copied`, `copying`,
+  `clone`, `cloned`, `cloning`, `cherry-pick`, `cherry-picked`, `fork`,
+  `forked`, `forking`, `upstream`, `downstream`, `derived`, `adapted`,
+  `adapting`, `mirrored`, `vendored`, `rebrand`, `rebranded`. The blocked
+  two-word provenance phrases are: `inspired` + `by`, `based` + `on`,
+  `extracted` + `from`, `borrowed` + `from`, `originated` + `from`,
+  `reimplemented` + `from`, `ported` + `from`, `cloned` + `from`,
+  `forked` + `from`, `copied` + `from`, `mirrored` + `from`,
+  `rebranded` + `from`, `vendored` + `from`, `third-party` + `repo`,
+  `third-party` + `repository`, `external` + `repo`,
+  `external` + `repository`, `reference` + `implementation`,
+  `reference` + `app`, `original` + `author`, `original` + `repo`,
+  `original` + `repository`. They are written with a separator here so the
+  policy can name them without matching itself.
+- Ordinary engineering vocabulary remains valid: TCP, UDP, USB, serial, and
+  network ports; clipboard, file, and data copies; isolated container
+  duplication; values derived from keys, bytes, counts, or build metadata;
+  process forks; and the repository rename automation. The preflight rejects
+  the words in commit and pull-request text, and rejects provenance phrases in
+  every tracked file.
 
 ## 6. Swift 6 and Strict Concurrency
 
@@ -186,7 +230,7 @@ When integrating a core engine from an external source:
   `--subject "$PR_TITLE"` and `--body "$PR_BODY"` once every check is green and
   the description passes the structured-message validation, so a merged commit
   carries no pull request number and reads as a direct, human-authored commit.
-- The thirteen workflows are named after their purpose: `_build-and-package`,
+- The fourteen workflows are named after their purpose: `_build-and-package`,
   `pull-request`, `ci-diagnostics`, `ci-automerge`, `nightly-snapshot`,
   `release-tag`, `release-attestation`, `pages-deploy`, `core-integration`,
   `catalog-sync`, `storage-audit`, `issue-triage`, and `issue-lifecycle`.
@@ -198,13 +242,23 @@ When integrating a core engine from an external source:
 
 ## 9. Releases
 
-- `VERSION` holds the semantic version `MAJOR.MINOR.PATCH` and is the single
-  source of truth for every build.
+- `Config/VERSION` holds the semantic version `MAJOR.MINOR.PATCH` with an optional
+  prerelease suffix and is the single source of truth for every build. The
+  numeric core feeds `CFBundleShortVersionString`; the full value feeds
+  `IyanZignReleaseVersion`.
+- The release train is Dev, Nightly, Beta, Release Candidate, then Stable GA.
+  `Scripts/release_train.py` and the Makefile promotion targets advance the
+  version and changelog; `dev-build.yml`, `nightly-snapshot.yml`, and
+  `release-tag.yml` produce channel packages. Beta and RC tags are prereleases;
+  stable tags become the latest release only after validation.
+- `release-tag.yml` accepts `promote_from` and `promote_to` inputs to publish an
+  earlier stage's exact assets without rebuilding. Every release publishes
+  `.ipa`, `.dmg`, `.zip`, `SHA256SUMS`, an SPDX SBOM, and build provenance.
 - Pushing the tag `v<VERSION>` runs `release-tag.yml`: archive, export,
   `Scripts/validate_ipa.py`, `SHA256SUMS`, generated release notes, and the
   GitHub Release.
 - `release-attestation.yml` independently re-validates every published release.
-- `CHANGELOG.md` gains a `## [<VERSION>]` section before the tag is pushed.
+- `Docs/CHANGELOG.md` gains a `## [<VERSION>]` section before the tag is pushed.
 
 ## 10. Security
 
@@ -216,5 +270,5 @@ When integrating a core engine from an external source:
 ## 11. Documentation
 
 - Keep `README.md`, `Docs/ARCHITECTURE.md`, `Docs/INSTALLATION.md`, and
-  `CHANGELOG.md` current with every change that alters behavior.
+  `Docs/CHANGELOG.md` current with every change that alters behavior.
 - Documentation is published from the `Docs/` directory to the project site.

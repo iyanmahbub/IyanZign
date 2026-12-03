@@ -64,7 +64,7 @@ COMMIT PROTOCOL (NON-NEGOTIABLE)
 DYNAMIC OWNER AND REPOSITORY IDENTITY RULE
 ------------------------------------------
 Never hardcode the owner name, username, or repository slug in AGENTS.md,
-.cursorrules, Makefile, Scripts/, or .github/workflows/. Workflows use
+Config/cursorrules, Makefile, Scripts/, or .github/workflows/. Workflows use
 ${{ github.repository_owner }}, ${{ github.repository_owner_id }},
 ${{ github.repository }}, and ${{ github.server_url }}; scripts and Makefile
 variables read `git remote get-url origin` or GITHUB_REPOSITORY_OWNER; the
@@ -89,10 +89,20 @@ Scripts/preflight_check.py fails when a protected file names the owner
 literally, when a commit in scope carries a trailer, and when a configured
 noreply address belongs to a different owner than the origin remote.
 
+HISTORY AND RELEASE INTEGRITY
+-----------------------------
+Git identity always comes from the origin remote through make identity. Any
+history rewrite re-expresses every subject and body as original IyanZign
+engineering, keeps .github/dependabot.yml intact, removes refs/original/* and
+prunes unreachable objects, and publishes the default branch with
+git push --force-with-lease origin main. Release tags are annotated. The
+release train is Dev, Nightly, Beta, Release Candidate, then Stable GA, and
+promotion reuses the exact artifact from the earlier stage.
+
 GLOBAL DIRECTORY HIERARCHY RULE
 -------------------------------
 Never create single-child nested directories anywhere in the repository
-(.github/, Docs/, IyanZign/, Core/, Scripts/). Every parent directory must
+(.github/, IyanZignApp/, IyanZignCore/, IyanZignShared/, Extensions/, Resources/, IyanZignTests/, Docs/, Scripts/, Config/). Every parent directory must
 contain direct top-level files alongside its subdirectories so hosting
 interfaces never collapse folder paths such as .github/workflows or
 Docs/assets. Never create a directory whose only child is another directory.
@@ -105,15 +115,34 @@ native module layout and architecture intact; sanitize every identifier,
 string, and piece of branding into IyanZign (IyanZign* type prefixes,
 com.iyanzign.app, iyanzign://, group.com.iyanzign.app) without breaking
 working runtime paths; verify every path and boundary still resolves; record
-the integration in CHANGELOG.md and Docs/ARCHITECTURE.md.
+the integration in Docs/CHANGELOG.md and Docs/ARCHITECTURE.md.
 
 ZERO-FOOTPRINT RULE
 -------------------
 Strict, idiomatic English only. Zero external project names apart from the
-Apple platforms, language, and toolchain this product targets. Zero upstream
-fork mentions: never reference the origin, lineage, or provenance of
-integrated code. Zero automated-tool attribution in commits, comments,
-documentation, or release notes.
+Apple platforms, language, and toolchain this product targets. Never
+reference the origin, lineage, or provenance of integrated code. Zero
+automated-tool attribution in commits, comments, documentation, or release
+notes.
+
+Origin-hint vocabulary is rejected in commit titles, commit bodies, pull
+request text, documentation, comments, and identifiers. Blocked words:
+port, ports, ported, porting, copy, copied, copying, clone, cloned,
+cloning, cherry-pick, cherry-picked, fork, forked, forking, upstream,
+downstream, derived, adapted, adapting, mirrored, vendored, rebrand,
+rebranded. Blocked provenance phrases: inspired + by, based + on,
+extracted + from, borrowed + from, originated + from, reimplemented + from,
+ported + from, cloned + from, forked + from, copied + from, mirrored +
+from, rebranded + from, vendored + from, third-party + repo, third-party +
+repository, external + repo, external + repository, reference +
+implementation, reference + app, original + author, original + repo,
+original + repository. The plus sign separates the halves so this policy
+never matches itself. Benign engineering uses remain allowed: TCP, UDP,
+USB, serial, and network ports; clipboard, file, and data copies; isolated
+container duplication; values derived from keys, bytes, counts, or build
+metadata; process forks; and the repository rename automation. Preflight
+checks the full vocabulary in commit and pull-request text, and checks
+provenance phrases in every tracked file.
 
 SWIFT 6 AND STRICT CONCURRENCY
 ------------------------------
@@ -146,10 +175,10 @@ preflight, governance, lint, iOS build, macOS build, tests. issue-triage.yml
 applies the automerge label to every pull request, which lets ci-automerge.yml
 run `gh pr merge --squash --delete-branch --subject "<title>" --body "<bullets>"`
 once every check is green and the description passes validation, so merged
-subjects carry no pull request number. The thirteen workflows are named after
+subjects carry no pull request number. The fourteen workflows are named after
 their purpose:
 _build-and-package, pull-request, ci-diagnostics, ci-automerge,
-nightly-snapshot, release-tag, release-attestation, pages-deploy,
+dev-build, nightly-snapshot, release-tag, release-attestation, pages-deploy,
 core-integration, catalog-sync, storage-audit, issue-triage, issue-lifecycle.
 Never delete a workflow; rename it and update every uses:, workflow_run, badge,
 and document reference in the same change. storage-audit.yml runs in strict
@@ -158,22 +187,27 @@ branches, artifacts, and caches and never deletes any of them.
 
 RELEASES
 --------
-VERSION holds the semantic version MAJOR.MINOR.PATCH and is the single source
-of truth for every build. Pushing the tag v<VERSION> runs the release-tag
-pipeline: archive, export, Scripts/validate_ipa.py, SHA256SUMS, generated
-release notes, and the GitHub Release. The release-attestation pipeline
-independently re-validates every published release. CHANGELOG.md gains a ## [<VERSION>] section before
-the tag is pushed.
+Config/VERSION holds the semantic version MAJOR.MINOR.PATCH with an optional
+prerelease suffix and is the single source of truth for every build.
+The release train is Dev, Nightly, Beta, Release Candidate, then Stable GA. Scripts/release_train.py and the Makefile promotion
+targets advance the version and changelog. release-tag.yml accepts
+promote_from and promote_to inputs to publish an earlier stage's exact assets
+without rebuilding. Every release publishes .ipa, .dmg, .zip, SHA256SUMS, an
+SPDX SBOM, and build provenance. Pushing the tag v<VERSION> runs the
+release-tag pipeline: archive, export, Scripts/validate_ipa.py, SHA256SUMS,
+generated release notes, and the GitHub Release. The release-attestation pipeline
+independently re-validates every published release. Docs/CHANGELOG.md gains a
+## [<VERSION>] section before the tag is pushed.
 
 SECURITY
 --------
 Never commit secrets, certificates, provisioning profiles, or keystores.
-Report vulnerabilities according to SECURITY.md. Dependency updates arrive
+Report vulnerabilities according to Docs/SECURITY.md. Dependency updates arrive
 through the automated dependency workflow and are reviewed like any other
 pull request.
 
 DOCUMENTATION
 -------------
-Keep README.md, Docs/ARCHITECTURE.md, Docs/INSTALLATION.md, and CHANGELOG.md
+Keep README.md, Docs/ARCHITECTURE.md, Docs/INSTALLATION.md, and Docs/CHANGELOG.md
 current with every change that alters behavior. Documentation is published
 from the Docs/ directory to the project site.

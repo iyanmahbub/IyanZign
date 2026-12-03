@@ -9,15 +9,20 @@ input and performs the following checks:
    ``Payload/<Name>.app`` bundle and no unexpected top-level entries.
 2. Bundle metadata: ``Info.plist`` parses and every required key is present.
 3. Identity: ``CFBundleIdentifier`` equals the expected bundle identifier.
-4. Version: ``CFBundleShortVersionString`` equals the ``VERSION`` file and
-   ``CFBundleVersion`` is numeric (and equals the expected build number when
-   one is supplied).
+4. Version: ``CFBundleShortVersionString`` equals the numeric core of the
+   ``VERSION`` file and ``CFBundleVersion`` is numeric (and equals the expected
+   build number when one is supplied). A prerelease suffix such as
+   ``-beta.1`` is release metadata and is not part of the Apple bundle version.
 5. Executable: ``CFBundleExecutable`` exists, is a Mach-O image (thin or
    universal), targets the requested platform, and carries a code signature
-   load command in every slice.
+   load command in every slice. An unsigned sideload-ready package is
+   accepted when ``--allow-unsigned`` is supplied.
 6. Provisioning: ``embedded.mobileprovision`` exists and parses; its
    application identifier matches the bundle identifier and it has not
-   expired.
+   expired. Unsigned sideload-ready packages carry no profile and are
+   accepted when ``--allow-unsigned`` is supplied.
+6a. Entitlements: any bundled entitlement declaration names the expected
+    application identifier.
 7. Hygiene: no resource-fork residue, no simulator-only platform slices for
    device builds, no development provisioning profiles for distribution
    builds unless explicitly allowed.
@@ -301,6 +306,18 @@ def compare_versions(left: str, right: str) -> int:
     return (a > b) - (a < b)
 
 
+def version_core(version: str) -> str:
+    """Return the numeric MAJOR.MINOR.PATCH prefix of a release version."""
+    match = re.match(r"^(\d+\.\d+\.\d+)", version.strip())
+    return match.group(1) if match else version.strip()
+
+
+def version_channel(version: str) -> Optional[str]:
+    """Return the prerelease channel encoded in a release version."""
+    match = re.match(r"^\d+\.\d+\.\d+-([0-9A-Za-z]+)", version.strip())
+    return match.group(1).lower() if match else None
+
+
 class BundleValidator:
     """Runs every check against one bundle source and records findings."""
 
@@ -318,6 +335,7 @@ class BundleValidator:
         allow_development_profile: bool,
         allow_simulator: bool,
         verify_signature: bool,
+        allow_unsigned: bool = False,
     ) -> None:
         self.report = report
         self.source = source
@@ -330,6 +348,7 @@ class BundleValidator:
         self.allow_development_profile = allow_development_profile
         self.allow_simulator = allow_simulator
         self.verify_signature = verify_signature
+        self.allow_unsigned = allow_unsigned
 
     # -- helpers -----------------------------------------------------------
 
@@ -418,8 +437,24 @@ class BundleValidator:
             self.report.info("identity.bundle_identifier", f"bundle identifier {identifier}")
 
         short_version = str(info.get("CFBundleShortVersionString", ""))
-        if self.expected_version is not None and short_version != self.expected_version:
-            self.report.error("version.mismatch", f"CFBundleShortVersionString is {short_version!r}; expected {self.expected_version!r}")
+        if self.expected_version is not None:
+            expected_core = version_core(self.expected_version)
+            if short_version != self.expected_version and short_version != expected_core:
+                self.report.error(
+                    "version.mismatch",
+                    f"CFBundleShortVersionString is {short_version!r}; expected {expected_core!r}",
+                )
+            else:
+                self.report.info("version.short", f"marketing version {short_version}")
+            expected_channel = version_channel(self.expected_version)
+            declared_channel = str(info.get("IyanZignReleaseChannel", "")).strip().lower()
+            if expected_channel and declared_channel and declared_channel != expected_channel:
+                self.report.error(
+                    "version.channel_mismatch",
+                    f"IyanZignReleaseChannel is {declared_channel!r}; expected {expected_channel!r}",
+                )
+            elif expected_channel:
+                self.report.info("version.channel", f"release channel {expected_channel}")
         else:
             self.report.info("version.short", f"marketing version {short_version}")
 
@@ -468,7 +503,10 @@ class BundleValidator:
             if image_slice.filetype != MH_EXECUTE:
                 self.report.error("executable.filetype", f"{label} is not an executable image")
             if not image_slice.signed:
-                self.report.error("signature.load_command", f"{label} has no code signature load command")
+                if self.allow_unsigned:
+                    self.report.warning("signature.load_command", f"{label} is unsigned (sideload-ready)")
+                else:
+                    self.report.error("signature.load_command", f"{label} has no code signature load command")
             if image_slice.platform is None:
                 self.report.warning("platform.unknown", f"{label} carries no build-version load command")
                 continue
@@ -491,6 +529,8 @@ class BundleValidator:
         if profile_path not in names:
             if self.allow_missing_provisioning:
                 self.report.warning("provisioning.missing", "no embedded provisioning profile (allowed)")
+            elif self.allow_unsigned:
+                self.report.warning("provisioning.missing", "no embedded provisioning profile (unsigned sideload-ready package)")
             else:
                 self.report.error("provisioning.missing", f"{profile_path} not found")
             return
@@ -528,6 +568,61 @@ class BundleValidator:
                 self.report.warning("provisioning.development", "development provisioning profile (allowed)")
             else:
                 self.report.error("provisioning.development", "development provisioning profile is not acceptable for distribution")
+
+    def check_entitlements(self, prefix: str) -> None:
+        """Validate any entitlement declaration bundled with the application."""
+        names = set(self._normalize(self.source.names()))
+        candidates = [
+            f"{prefix}Entitlements.plist",
+            f"{prefix}archived-expanded-entitlements.xcent",
+        ]
+        candidates.extend(
+            sorted(
+                name
+                for name in names
+                if name.startswith(prefix) and name.endswith(".xcent") and name not in candidates
+            )
+        )
+        found = False
+        for path in candidates:
+            if path not in names:
+                continue
+            found = True
+            try:
+                raw = self.source.read(path)
+            except (KeyError, FileNotFoundError, OSError) as exc:
+                self.report.warning("entitlements.unreadable", f"{path}: {exc}")
+                continue
+            try:
+                entitlements = plistlib.loads(raw)
+            except (plistlib.InvalidFileException, ValueError):
+                self.report.warning("entitlements.unreadable", f"{path} is not a property list")
+                continue
+            if not isinstance(entitlements, dict):
+                self.report.warning("entitlements.invalid", f"{path} root is not a dictionary")
+                continue
+            identifier = entitlements.get("application-identifier") or entitlements.get(
+                "com.apple.application-identifier"
+            )
+            if not identifier:
+                self.report.info("entitlements.identifier_missing", f"{path} has no application identifier")
+                continue
+            suffix = str(identifier).split(".", 1)[1] if "." in str(identifier) else str(identifier)
+            if suffix != self.bundle_id and not suffix.startswith(f"{self.bundle_id}."):
+                self.report.error(
+                    "entitlements.identifier_mismatch",
+                    f"{path} application identifier {identifier!r} does not match {self.bundle_id!r}",
+                )
+            else:
+                self.report.info("entitlements.identifier", f"{path} application identifier {identifier}")
+        if not found:
+            if self.allow_unsigned:
+                self.report.info(
+                    "entitlements.unsigned",
+                    "unsigned package carries no entitlement declaration; entitlements are applied at sideload time",
+                )
+            else:
+                self.report.info("entitlements.absent", "no separate entitlement declaration found")
 
     def _decode_profile(self, data: bytes) -> Optional[Dict[str, object]]:
         """Decode a CMS-wrapped provisioning profile into its property list."""
@@ -606,8 +701,9 @@ class BundleValidator:
         if info is not None:
             self.check_executable(prefix, info)
         self.check_provisioning(prefix)
+        self.check_entitlements(prefix)
 
-        if self.verify_signature:
+        if self.verify_signature and not self.allow_unsigned:
             with tempfile.TemporaryDirectory(prefix="iyanzign-validate-") as temporary:
                 destination = Path(temporary)
                 try:
@@ -647,7 +743,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument("paths", nargs="+", type=Path, help=".ipa, .zip, or .app bundle paths to validate")
     parser.add_argument("--bundle-id", default=DEFAULT_BUNDLE_ID, help=f"Expected bundle identifier (default: {DEFAULT_BUNDLE_ID})")
-    parser.add_argument("--version-file", type=Path, default=None, help="File holding the expected marketing version (default: VERSION when present)")
+    parser.add_argument("--version-file", type=Path, default=None, help="File holding the expected marketing version (default: Config/VERSION when present)")
     parser.add_argument("--expected-version", default=None, help="Expected CFBundleShortVersionString; overrides --version-file")
     parser.add_argument("--build-number", default=None, help="Expected numeric CFBundleVersion")
     parser.add_argument("--platform", choices=("iOS", "macOS"), default="iOS", help="Target platform of the export (default: iOS)")
@@ -655,6 +751,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--allow-missing-provisioning", action="store_true", help="Tolerate bundles without embedded.mobileprovision")
     parser.add_argument("--allow-development-profile", action="store_true", help="Tolerate development provisioning profiles")
     parser.add_argument("--allow-simulator", action="store_true", help="Tolerate simulator platform slices")
+    parser.add_argument(
+        "--allow-unsigned",
+        action="store_true",
+        help="Accept an unsigned sideload-ready package with no embedded provisioning profile",
+    )
     parser.add_argument("--no-verify-signature", dest="verify_signature", action="store_false", help="Skip codesign verification")
     parser.add_argument("--json", action="store_true", help="Emit a JSON report")
     parser.add_argument("--quiet", action="store_true", help="Hide informational findings")
@@ -671,7 +772,7 @@ def open_source(path: Path) -> BundleSource:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv if argv is not None else sys.argv[1:])
-    expected_version = args.expected_version or load_expected_version(args.version_file or Path("VERSION"))
+    expected_version = args.expected_version or load_expected_version(args.version_file or Path("Config/VERSION"))
 
     reports: List[Report] = []
     for path in args.paths:
@@ -695,6 +796,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 allow_development_profile=args.allow_development_profile,
                 allow_simulator=args.allow_simulator,
                 verify_signature=args.verify_signature,
+                allow_unsigned=args.allow_unsigned,
             )
             validator.run()
         finally:

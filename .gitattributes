@@ -27,11 +27,11 @@
 *.strings                         text eol=lf
 *.stringsdict                     text eol=lf
 Makefile                          text eol=lf
-VERSION                           text eol=lf
-.cursorrules                      text eol=lf
+Config/VERSION                     text eol=lf
+Config/cursorrules                 text eol=lf
 .gitignore                        text eol=lf
 .gitattributes                    text eol=lf
-.swiftlint.yml                    text eol=lf
+.swiftlint.yml               text eol=lf
 
 # Xcode project files: keep LF and never fail a merge on project ordering.
 *.pbxproj                         text eol=lf merge=union linguist-generated=true
@@ -76,4 +76,4 @@ Package.resolved                  linguist-generated=true
 
 # Source archives omit hosting-specific configuration.
 .github                           export-ignore
-.cursorrules                      export-ignore
+Config/cursorrules                 export-ignore

@@ -1,8 +1,10 @@
 name: Release Tag
 # Publishing a tag named v<VERSION> builds, tests, exports, validates, and
-# publishes a GitHub Release. Nothing is published unless the tag matches the
-# VERSION file, the changelog already documents the version, and every
-# exported package passes validation.
+# publishes a GitHub Release. The same workflow handles the whole release
+# train: beta and release-candidate tags become prereleases, stable tags
+# become the latest release. Nothing is published unless the tag matches the
+# Config/VERSION file, the changelog documents the version, and every package passes
+# validation.
 
 on:
   push:
@@ -13,23 +15,34 @@ on:
       tag:
         description: Existing tag to build and publish.
         type: string
-        required: true
+        required: false
+      promote_from:
+        description: Existing release tag whose exact assets should be promoted.
+        type: string
+        required: false
+      promote_to:
+        description: Existing target tag that receives the promoted assets.
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: stable-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: release-train
   cancel-in-progress: false
 
 jobs:
   verify:
     name: Verify tag, version, and changelog
+    if: inputs.promote_from == '' || inputs.promote_from == null
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
+      channel: ${{ steps.resolve.outputs.channel }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
     steps:
       - name: Check out sources
         uses: actions/checkout@v4
@@ -50,17 +63,17 @@ jobs:
           else
             tag="$REF_NAME"
           fi
-          version="$(tr -d '[:space:]' < VERSION)"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Tag '$tag' is not of the form vMAJOR.MINOR.PATCH"
+          version="$(tr -d '[:space:]' < Config/VERSION)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$tag' is not of the form vMAJOR.MINOR.PATCH[-PRERELEASE]"
             exit 1
           fi
           if [[ "$tag" != "v$version" ]]; then
-            echo "::error::Tag '$tag' does not match VERSION ($version)"
+            echo "::error::Tag '$tag' does not match Config/VERSION ($version)"
             exit 1
           fi
-          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no '## [$version]' section; document the release before tagging."
+          if ! grep -q "^## \[$version\]" Docs/CHANGELOG.md; then
+            echo "::error::Docs/CHANGELOG.md has no '## [$version]' section; document the release before tagging."
             exit 1
           fi
           git fetch --tags --force
@@ -68,15 +81,24 @@ jobs:
             echo "::error::Tag '$tag' does not exist in the repository."
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$tag" origin/main; then
-            echo "::error::Tag '$tag' is not reachable from main; releases are cut from main only."
-            exit 1
+          if [[ "$version" == *-* ]]; then
+            channel="$(printf '%s' "$version" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z]+).*/\1/')"
+            prerelease="true"
+          else
+            channel="stable"
+            prerelease="false"
+            if ! git merge-base --is-ancestor "$tag" origin/main; then
+              echo "::error::Tag '$tag' is not reachable from main; stable releases are cut from main only."
+              exit 1
+            fi
           fi
           {
             echo "tag=$tag"
             echo "version=$version"
+            echo "channel=$channel"
+            echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
-          echo "Releasing $tag (version $version)."
+          echo "Releasing $tag (version $version, channel $channel)."
 
   build-ios:
     name: Release iOS and iPadOS
@@ -90,8 +112,10 @@ jobs:
       archive: true
       export: true
       export-method: app-store-connect
+      sideload-package: true
+      release-channel: ${{ needs.verify.outputs.channel }}
       upload-artifacts: true
-      artifact-name: stable-ios
+      artifact-name: release-${{ needs.verify.outputs.channel }}-ios
       fail-on-missing-sources: true
     secrets: inherit
 
@@ -108,10 +132,111 @@ jobs:
       export: true
       export-method: developer-id
       notarize: true
+      sideload-package: true
+      release-channel: ${{ needs.verify.outputs.channel }}
       upload-artifacts: true
-      artifact-name: stable-macos
+      artifact-name: release-${{ needs.verify.outputs.channel }}-macos
       fail-on-missing-sources: true
     secrets: inherit
+
+  promote-existing:
+    name: Promote exact release assets
+    if: inputs.promote_from != '' && inputs.promote_from != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify source and target tags
+        shell: bash
+        env:
+          FROM: ${{ inputs.promote_from }}
+          TO: ${{ inputs.promote_to }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$FROM" || -z "$TO" ]]; then
+            echo "::error::Both promote_from and promote_to are required."
+            exit 1
+          fi
+          for tag in "$FROM" "$TO"; do
+            if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" > /dev/null; then
+              echo "::error::Tag $tag does not exist. Create it before promoting assets."
+              exit 1
+            fi
+          done
+
+      - name: Download the source assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.promote_from }}
+        run: |
+          set -euo pipefail
+          mkdir -p promoted
+          gh release download "$FROM" --dir promoted
+          ls -la promoted
+
+      - name: Validate the exact packages
+        shell: bash
+        env:
+          FROM: ${{ inputs.promote_from }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          version="${FROM#v}"
+          ipas=(promoted/*.ipa)
+          apps=(promoted/*.zip)
+          if (( ${#ipas[@]} )); then
+            python3 Scripts/validate_ipa.py --allow-unsigned --expected-version "$version" --platform iOS --json "${ipas[@]}" > promotion-ios.json
+          fi
+          if (( ${#apps[@]} )); then
+            python3 Scripts/validate_ipa.py --allow-unsigned --expected-version "$version" --platform macOS --json "${apps[@]}" > promotion-macos.json
+          fi
+
+      - name: Publish the target release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.promote_from }}
+          TO: ${{ inputs.promote_to }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(promoted/*)
+          if (( ${#assets[@]} == 0 )); then
+            echo "::error::The source release has no assets to promote."
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/promotion-notes.md"
+          {
+            echo "# IyanZign ${TO#v}"
+            echo
+            echo "Promoted the exact artifacts published with **$FROM**. No rebuild occurred."
+            echo
+            echo "| Asset | SHA-256 |"
+            echo "| --- | --- |"
+            (cd promoted && shasum -a 256 *) | while read -r digest name; do
+              echo "| $name | \$digest |"
+            done
+          } > "$notes"
+          if gh release view "$TO" > /dev/null 2>&1; then
+            gh release upload "$TO" "${assets[@]}" --clobber
+            gh release edit "$TO" --notes-file "$notes"
+          else
+            flags=(--verify-tag --title "IyanZign ${TO#v}" --notes-file "$notes")
+            if [[ "$TO" == *-* ]]; then
+              flags+=(--prerelease)
+            else
+              flags+=(--latest)
+            fi
+            gh release create "$TO" "${flags[@]}" "${assets[@]}"
+          fi
+          gh release view "$TO" --json url --jq .url
 
   publish:
     name: Publish GitHub Release
@@ -124,6 +249,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Check out sources
         uses: actions/checkout@v4
@@ -133,24 +260,23 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: stable-*
+          pattern: release-*
           path: dist
           merge-multiple: false
 
-      - name: Collect packages and symbol files
+      - name: Collect packages
         id: collect
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
           while IFS= read -r -d '' file; do
-            relative="${file#dist/}"
-            case "$relative" in
-              *SHA256SUMS) destination="release/${relative//\//_}" ;;
-              *) destination="release/$(basename "$file")" ;;
-            esac
-            mv "$file" "$destination"
-          done < <(find dist -type f \( -name '*.ipa' -o -name '*.pkg' -o -name '*.zip' -o -name '*.dmg' -o -name 'SHA256SUMS' \) -print0)
+            cp "$file" "release/$(basename "$file")"
+          done < <(find dist -type f \( -name '*.ipa' -o -name '*.dmg' -o -name '*.zip' -o -name '*SBOM*.json' \) -print0)
+          (
+            cd release
+            shasum -a 256 * > SHA256SUMS
+          )
           {
             echo "files<<EOF"
             find release -maxdepth 1 -type f -exec basename {} \; | sort
@@ -164,6 +290,7 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
           VERSION: ${{ needs.verify.outputs.version }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
         run: |
           set -euo pipefail
           previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2>/dev/null || true)"
@@ -174,14 +301,23 @@ jobs:
           python3 Scripts/release_notes.py "${args[@]}"
           {
             echo ""
+            echo "### Channel"
+            echo ""
+            echo "This release is on the **$CHANNEL** channel."
+            echo ""
             echo "### Checksums"
             echo ""
             echo '```'
-            cat release/*SHA256SUMS 2>/dev/null || true
+            cat release/SHA256SUMS
             echo '```'
           } >> release-notes.md
           echo "path=release-notes.md" >> "$GITHUB_OUTPUT"
           head -n 20 release-notes.md
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*
 
       - name: Create or update the release
         shell: bash
@@ -189,6 +325,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
           VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
           NOTES_PATH: ${{ steps.notes.outputs.path }}
         run: |
           set -euo pipefail
@@ -197,12 +334,20 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists; uploading assets with --clobber."
             gh release upload "$TAG" "${assets[@]}" --clobber
+            edit_flags=(--title "IyanZign $VERSION" --notes-file "$NOTES_PATH")
+            if [[ "$PRERELEASE" == "true" ]]; then
+              edit_flags+=(--prerelease)
+            else
+              edit_flags+=(--latest)
+            fi
+            gh release edit "$TAG" "${edit_flags[@]}"
           else
-            gh release create "$TAG" \
-              --title "IyanZign $VERSION" \
-              --notes-file "$NOTES_PATH" \
-              --verify-tag \
-              --latest \
-              "${assets[@]}"
+            flags=(--title "IyanZign $VERSION" --notes-file "$NOTES_PATH" --verify-tag)
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            else
+              flags+=(--latest)
+            fi
+            gh release create "$TAG" "${flags[@]}" "${assets[@]}"
           fi
           gh release view "$TAG" --json url --jq .url

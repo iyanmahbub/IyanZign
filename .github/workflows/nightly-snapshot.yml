@@ -1,7 +1,8 @@
 name: Nightly Snapshot
-# Builds both platforms every night with tests enabled so integration problems
-# surface within a day instead of at release time. Products are kept for two
-# weeks for anyone who wants to try the bleeding edge.
+# Builds both platforms every night with tests enabled, then publishes the
+# unsigned sideload-ready packages to the rolling nightly prerelease so
+# integration problems surface within a day and the latest artifacts are
+# always one click away.
 
 on:
   schedule:
@@ -22,22 +23,100 @@ jobs:
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
-      configuration: Debug
+      configuration: Release
       run-tests: true
       lint: true
+      sideload-package: true
       upload-artifacts: true
-      artifact-name: nightly
+      artifact-name: nightly-ios
+      release-channel: nightly
+      version-suffix: "-nightly.${{ github.run_number }}"
+    secrets: inherit
 
   nightly-macos:
     name: Nightly macOS
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: macOS
-      configuration: Debug
+      configuration: Release
       run-tests: true
       lint: false
+      sideload-package: true
       upload-artifacts: true
-      artifact-name: nightly
+      artifact-name: nightly-macos
+      release-channel: nightly
+      version-suffix: "-nightly.${{ github.run_number }}"
+    secrets: inherit
+
+  publish:
+    name: Publish nightly prerelease
+    needs:
+      - nightly-ios
+      - nightly-macos
+    if: needs.nightly-ios.result == 'success' && needs.nightly-macos.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download nightly artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          path: dist
+          merge-multiple: false
+
+      - name: Collect packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          while IFS= read -r -d '' file; do
+            cp "$file" "release/$(basename "$file")"
+          done < <(find dist -type f \( -name '*.ipa' -o -name '*.dmg' -o -name '*.zip' -o -name '*SBOM*.json' \) -print0)
+          (
+            cd release
+            shopt -s nullglob
+            files=(*.ipa *.dmg *.zip *SBOM*.json)
+            if (( ${#files[@]} )); then
+              shasum -a 256 "${files[@]}" > SHA256SUMS
+            fi
+          )
+          ls -la release
+
+      - name: Create or update the nightly prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < Config/VERSION)"
+          notes="$RUNNER_TEMP/nightly-notes.md"
+          {
+            echo "Rolling nightly build of **$version** (build ${{ github.run_number }})."
+            echo
+            echo "Unsigned sideload-ready packages for iPhone, iPad, and Mac."
+            echo
+            echo "### Checksums"
+            echo
+            echo '```'
+            cat release/SHA256SUMS
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+          } > "$notes"
+          if gh release view nightly > /dev/null 2>&1; then
+            gh release upload nightly release/* --clobber
+            gh release edit nightly --prerelease --title "IyanZign Nightly" --notes-file "$notes"
+          else
+            gh release create nightly --prerelease --title "IyanZign Nightly" --notes-file "$notes" release/*
+          fi
 
   summary:
     name: Summary
@@ -62,7 +141,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          version="$(tr -d '[:space:]' < VERSION)"
+          version="$(tr -d '[:space:]' < Config/VERSION)"
           status() { [[ "$1" == "success" ]] && echo "passed" || echo "**failed**"; }
           {
             echo "## Nightly build summary"

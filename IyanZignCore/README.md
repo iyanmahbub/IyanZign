@@ -7,12 +7,13 @@ beyond diagnostics.
 
 | Module | Contents |
 | --- | --- |
+| `MachO/` | Mach-O parsing, the bounds-checked binary reader, and bundle facts. |
 | `Support/` | Failure type and codes, diagnostics, a bounds-checked big-endian reader/writer, DER encoding, digests, HTTP, TCP sockets, and Keychain helpers. |
-| `Network/` | Pairing records, the mux client, the lockdown client, the file service, the installation proxy, the anisette client, the developer portal client, and the App ID quota ledger. |
-| `Signer/` | Mach-O parsing and rewriting, CodeDirectory construction, X.509 handling, PKCS#12 identity import, CMS detached signatures, provisioning-profile parsing, OCSP, ZIP archives, bundle facts, library injection, and the signing engine that ties them together. |
-| `Runtime/` | Virtual installations: bundle identity rewriting, per-application containers, defaults isolation, Keychain isolation, and dynamic payload loading. |
-| `Tunnel/` | The loopback packet tunnel: configuration, network settings, the TCP relay, checksums, and the Network Extension provider. |
-| `JIT/` | Developer disk image and cryptex mounting, the debug server session, and the healer that drives both. |
+| `DeviceLink/` | Pairing records, the mux client, the lockdown client, the file service, the installation proxy, the anisette client, the developer portal client, and the App ID quota ledger. |
+| `CodeSign/` | Mach-O parsing and rewriting, CodeDirectory construction, X.509 handling, PKCS#12 identity import, CMS detached signatures, provisioning-profile parsing, OCSP, ZIP archives, bundle facts, library injection, and the signing engine that ties them together. |
+| `SandboxRuntime/` | Virtual installations: bundle identity rewriting, per-application containers, defaults isolation, Keychain isolation, and dynamic payload loading. |
+| `DeviceLink/Tunnel/` | The loopback packet tunnel: configuration, network settings, the TCP relay, checksums, and the Network Extension provider. |
+| `SandboxRuntime/JIT/` | Developer disk image and cryptex mounting, the debug server session, and the healer that drives both. |
 | `Backup/` | Encrypted `.izbackup` export and import for certificates, credentials, feeds, and containers. |
 
 Rules that apply to every file in this directory:

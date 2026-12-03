@@ -1,0 +1,61 @@
+{
+  "name": "IyanZign",
+  "identifier": "com.iyanzign.app",
+  "sourceURL": "https://iyanmahbub.github.io/IyanZign/feeds/apps.json",
+  "subtitle": "Precision-crafted releases for Apple platforms",
+  "description": "Native iPhone, iPad, and Mac application with a private, local-first release portal.",
+  "iconURL": "https://iyanmahbub.github.io/IyanZign/website/assets/logo.svg",
+  "tintColor": "38BDF8",
+  "apps": [
+    {
+      "name": "IyanZign",
+      "identifier": "com.iyanzign.app",
+      "bundleIdentifier": "com.iyanzign.app",
+      "developerName": "IyanZign",
+      "subtitle": "Precision-crafted releases for Apple platforms",
+      "localizedDescription": "Native iPhone, iPad, and Mac application with a private, local-first release portal.",
+      "iconURL": "https://iyanmahbub.github.io/IyanZign/website/assets/logo.svg",
+      "tintColor": "38BDF8",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.0.0-beta.1",
+          "date": "2026-12-02",
+          "downloadURL": "https://github.com/iyanmahbub/IyanZign/releases/download/v1.0.0-beta.1/IyanZign-1.0.0-beta.1.ipa",
+          "size": 0,
+          "sha256": "",
+          "channel": "beta",
+          "minimumOS": "17.0",
+          "pending": true
+        }
+      ],
+      "version": "1.0.0-beta.1",
+      "versionDate": "2026-12-02",
+      "downloadURL": "https://github.com/iyanmahbub/IyanZign/releases/download/v1.0.0-beta.1/IyanZign-1.0.0-beta.1.ipa",
+      "size": 0,
+      "sha256": ""
+    }
+  ],
+  "versions": [
+    {
+      "version": "1.0.0-beta.1",
+      "date": "2026-12-02",
+      "downloadURL": "https://github.com/iyanmahbub/IyanZign/releases/download/v1.0.0-beta.1/IyanZign-1.0.0-beta.1.ipa",
+      "size": 0,
+      "sha256": "",
+      "channel": "beta",
+      "minimumOS": "17.0",
+      "pending": true
+    }
+  ],
+  "channels": {
+    "stable": [],
+    "rc": [],
+    "beta": [
+      "1.0.0-beta.1"
+    ],
+    "alpha": [],
+    "nightly": [],
+    "dev": []
+  }
+}

@@ -86,9 +86,9 @@ jobs:
 
           failures: list[str] = []
           skipped = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
-          version = open("VERSION", encoding="utf-8").read().strip()
-          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-              failures.append(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+          version = open("Config/VERSION", encoding="utf-8").read().strip()
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
+              failures.append(f"Config/VERSION must be MAJOR.MINOR.PATCH with optional prerelease, found {version!r}")
           for root, directories, files in os.walk("."):
               directories[:] = [d for d in directories if d not in skipped]
               if len(directories) == 1 and not files:
@@ -111,7 +111,7 @@ jobs:
           from urllib.parse import unquote
 
           pattern = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-          documents = [Path("README.md"), Path("AGENTS.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"), Path("CODE_OF_CONDUCT.md"), Path("CHANGELOG.md")]
+          documents = [Path("README.md"), Path("AGENTS.md"), Path("Docs/CONTRIBUTING.md"), Path("Docs/SECURITY.md"), Path("Docs/CODE_OF_CONDUCT.md"), Path("Docs/CHANGELOG.md")]
           documents += sorted(Path("Docs").glob("*.md"))
           documents += sorted(Path(".github").glob("*.md"))
           broken: list[str] = []

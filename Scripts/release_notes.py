@@ -230,6 +230,22 @@ def render_entry(commit: Commit, include_hashes: bool) -> str:
     return line
 
 
+def brand_banner(repo: Optional[str], logo_url: Optional[str] = None) -> str:
+    """Return the centered brand banner shown at the top of every release."""
+    if logo_url:
+        source = logo_url
+    elif repo and "/" in repo:
+        owner, name = repo.split("/", 1)
+        source = f"https://{owner}.github.io/{name}/assets/logo.svg"
+    else:
+        source = "Docs/assets/logo.svg"
+    return (
+        '<div align="center">\n'
+        f'  <img src="{source}" alt="{APP_NAME}" width="96" height="96">\n'
+        "</div>"
+    )
+
+
 def render(
     commits: Sequence[Commit],
     version: Optional[str],
@@ -241,11 +257,12 @@ def render(
     include_contributors: bool,
     heading_level: int,
     conventional_only: bool,
+    logo_url: Optional[str] = None,
 ) -> str:
     """Render the final Markdown document."""
     hashes = "#" * heading_level
     title = f"{APP_NAME} {version}" if version else f"{APP_NAME} {to_ref}"
-    lines: List[str] = [f"{hashes} {title}", ""]
+    lines: List[str] = [brand_banner(repo, logo_url), "", f"{hashes} {title}", ""]
 
     meta: List[str] = [f"Released {release_date.isoformat()}"]
     meta.append(f"{len(commits)} commit{'s' if len(commits) != 1 else ''}")
@@ -294,7 +311,7 @@ def render(
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     default_version = None
-    version_file = Path(os.environ.get("IYANZIGN_VERSION_FILE", "VERSION"))
+    version_file = Path(os.environ.get("IYANZIGN_VERSION_FILE", "Config/VERSION"))
     if version_file.is_file():
         default_version = version_file.read_text(encoding="utf-8").strip() or None
 
@@ -308,6 +325,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--date", help="Release date as YYYY-MM-DD. Defaults to today (UTC).")
     parser.add_argument("--output", "-o", default="-", help="Output path, or '-' for standard output (default).")
     parser.add_argument("--repo", default=None, help="Owner/name used for the comparison link (default: GITHUB_REPOSITORY, else the origin remote).")
+    parser.add_argument("--logo-url", default=None, help="Absolute URL of the brand mark used in the centered banner (default: the project site asset).")
     parser.add_argument("--repo-dir", default=".", help="Path to the Git repository (default: current directory).")
     parser.add_argument("--heading-level", type=int, default=2, choices=range(1, 5), help="Markdown heading level for the title (default: 2).")
     parser.add_argument("--include-hashes", dest="include_hashes", action="store_true", default=True, help="Append short commit hashes (default).")
@@ -381,6 +399,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         include_contributors=args.include_contributors,
         heading_level=args.heading_level,
         conventional_only=args.conventional_only,
+        logo_url=args.logo_url,
     )
     try:
         write_output(args.output, document)

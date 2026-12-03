@@ -1,15 +1,10 @@
-# Shared resources
+# Application resources
 
-`Entitlements/` holds one property list per signed target. The identifiers match
-the target names exactly, and each file declares only what its target needs:
-
-| File | Declares |
-| --- | --- |
-| `IyanZign.entitlements` | App Group, Keychain access group, and the packet tunnel provider point the application starts. |
-| `IyanZignWidget.entitlements` | App Group membership. |
-| `IyanZignIntents.entitlements` | App Group membership. |
-| `IyanZignTunnel.entitlements` | App Group membership plus the packet tunnel provider point. |
-| `IyanZignShare.entitlements` | App Group membership. |
-
-The property lists that XcodeGen writes from `project.yml` are generated into
-`Resources/` at generation time and are not tracked.
+`Assets.xcassets` carries the accent colour and the complete `AppIcon` family:
+Light, Dark (OLED black), Tinted, and Clear appearances for iOS, plus the full
+macOS scale ladder. Every opaque variant is rendered without an alpha channel
+so the system never composites the artwork over white. `default-sources.json`
+ships the audited 84-endpoint catalog index. The target ships no other resource — the
+property lists and the entitlements are supplied by the build (XcodeGen writes
+the property lists from `project.yml`, and every entitlement lives in
+`Resources/Entitlements/`).

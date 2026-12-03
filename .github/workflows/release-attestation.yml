@@ -26,6 +26,7 @@ concurrency:
 jobs:
   verify:
     name: Verify release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
@@ -84,13 +85,17 @@ jobs:
           shopt -s nullglob
           ipas=(dist/*.ipa)
           apps=(dist/*.app)
+          macos_zips=(dist/*-macOS.zip)
           pkgs=(dist/*.pkg)
           report="{}"
           if (( ${#ipas[@]} )); then
-            python3 Scripts/validate_ipa.py --expected-version "$version" --platform iOS --json "${ipas[@]}" > validation-ios.json
+            python3 Scripts/validate_ipa.py --allow-unsigned --expected-version "$version" --platform iOS --json "${ipas[@]}" > validation-ios.json
           fi
           if (( ${#apps[@]} )); then
-            python3 Scripts/validate_ipa.py --expected-version "$version" --platform macOS --json "${apps[@]}" > validation-macos.json
+            python3 Scripts/validate_ipa.py --allow-unsigned --expected-version "$version" --platform macOS --json "${apps[@]}" > validation-macos.json
+          fi
+          if (( ${#macos_zips[@]} )); then
+            python3 Scripts/validate_ipa.py --allow-unsigned --expected-version "$version" --platform macOS --json "${macos_zips[@]}" > validation-macos-zip.json
           fi
           if (( ${#pkgs[@]} )); then
             for package in "${pkgs[@]}"; do
@@ -116,14 +121,20 @@ jobs:
             echo "::error::Release notes do not mention 'IyanZign $version'."
             exit 1
           fi
-          if ! grep -q "## \[$version\]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md lacks a '## [$version]' section."
+          if ! grep -q "## \[$version\]" Docs/CHANGELOG.md; then
+            echo "::error::Docs/CHANGELOG.md lacks a '## [$version]' section."
             exit 1
           fi
           git fetch --tags --force
-          if ! git merge-base --is-ancestor "$TAG" origin/main; then
-            echo "::error::Tag $TAG is not reachable from main."
-            exit 1
+          if [[ "$version" == *-* ]]; then
+            if ! git branch -r --contains "$TAG" | grep -q .; then
+              echo "::warning::Tag $TAG is not reachable from a remote branch."
+            fi
+          else
+            if ! git merge-base --is-ancestor "$TAG" origin/main; then
+              echo "::error::Stable tag $TAG is not reachable from main."
+              exit 1
+            fi
           fi
           if git cat-file -t "$TAG" | grep -q tag; then
             echo "Tag $TAG is annotated."

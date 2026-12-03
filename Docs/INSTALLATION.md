@@ -2,7 +2,7 @@
 
 IyanZign ships as signed packages for iPhone, iPad, and Mac from the
 [Releases](https://github.com/iyanmahbub/IyanZign/releases) page, and the
-[documentation portal](index.html) drives the same release data. This guide
+[documentation portal](website/index.html) drives the same release data. This guide
 covers system requirements, verification, over-the-air installation from
 Safari, the command-line installers, USB and Wi-Fi pairing, and unattended
 refresh for devices on cellular connections.
@@ -17,10 +17,10 @@ be discarded.
 | -------- | --------------- | --------------- | ---------------------- |
 | iOS      | 17.0            | Apple silicon   | `.ipa`                 |
 | iPadOS   | 17.0            | Apple silicon   | `.ipa`                 |
-| macOS    | 14.0            | Apple silicon   | `.pkg`, `.zip`, `.dmg` |
+| macOS    | 15.0            | Apple silicon and Intel | `.zip`, `.dmg`     |
 
 Each release lists its exact minimum OS version in the release notes, in the
-[release feed](releases.json), and in the [update feed](appcast.xml).
+[release feed](feeds/releases.json), and in the [update feed](feeds/appcast.xml).
 
 Installation hosts must provide one of the following:
 
@@ -33,7 +33,7 @@ Installation hosts must provide one of the following:
 
 ## Verifying a Download
 
-1. Download `IyanZign.ipa` and `SHA256SUMS` from the same release.
+1. Download the release `.ipa` and `SHA256SUMS` from the same release.
 2. Compare the digests before installing anything:
 
    ```bash
@@ -41,7 +41,7 @@ Installation hosts must provide one of the following:
    ```
 
    Every listed file must report `OK`. On Linux use `sha256sum -c`; on Windows
-   use `Get-FileHash .\IyanZign.ipa -Algorithm SHA256`.
+   use `Get-FileHash .\IyanZign-<version>.ipa -Algorithm SHA256`.
 
 The portal performs the same comparison automatically: it reads the SHA-256
 digest published with the release asset, falls back to `SHA256SUMS`, and shows
@@ -85,7 +85,7 @@ Deployment sequence:
          <key>metadata</key>
          <dict>
            <key>bundle-identifier</key><string>com.iyanzign.app</string>
-           <key>bundle-version</key><string>0.1.0</string>
+           <key>bundle-version</key><string>1.0.0-beta.1</string>
            <key>kind</key><string>software</string>
            <key>title</key><string>IyanZign</string>
          </dict>
@@ -141,7 +141,7 @@ network state.
 ## Command-Line Installation
 
 Two bootstrappers perform the same sequence: resolve the repository, download
-the latest `IyanZign.ipa`, verify its digest, prepare pairing credentials, and
+the latest versioned `.ipa`, verify its digest, prepare pairing credentials, and
 install on the connected device.
 
 ### macOS and Linux
@@ -156,7 +156,7 @@ first, or to pass options, download it and run it locally:
 ```bash
 curl -fsSL https://iyanmahbub.github.io/IyanZign/install.sh -o install.sh
 bash install.sh --verify-only
-bash install.sh --version v0.1.0 --device <UDID> --yes
+bash install.sh --version v1.0.0-beta.1 --device <UDID> --yes
 ```
 
 | Option             | Effect                                                   |
@@ -183,7 +183,7 @@ For options, download the script and invoke it with parameters:
 ```powershell
 irm https://iyanmahbub.github.io/IyanZign/install.ps1 -OutFile install.ps1
 .\install.ps1 -VerifyOnly
-.\install.ps1 -Version v0.1.0 -Device <UDID> -Yes
+.\install.ps1 -Version v1.0.0-beta.1 -Device <UDID> -Yes
 ```
 
 | Parameter       | Effect                                                   |
@@ -231,7 +231,7 @@ connection creates the trust record; later connections reuse it.
 
    ```bash
    idevice_id --list --network
-   ideviceinstaller --udid <WIRELESS-UDID> --install IyanZign.ipa
+   ideviceinstaller --udid <WIRELESS-UDID> --install IyanZign-<version>.ipa
    ```
 
 4. The pairing record is stored under `/var/lib/lockdown` on Linux and
@@ -267,7 +267,7 @@ makes a mismatch detectable before the device installs anything.
 
 Open the portal, compare the release version with the installed build, and
 install the newer package over the existing copy; user data is preserved. The
-application also checks the [update feed](appcast.xml) and offers new versions
+application also checks the [update feed](feeds/appcast.xml) and offers new versions
 as they appear. Manual updates follow the same verification steps as a first
 installation.
 

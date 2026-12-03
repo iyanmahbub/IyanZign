@@ -1,0 +1,78 @@
+name: Dev Build
+# Fast development packages for every push to a development branch. The
+# artifacts are unsigned sideload-ready packages so they can be installed
+# immediately without a paid signing identity.
+
+on:
+  push:
+    branches:
+      - dev
+      - develop
+      - "arena/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dev-ios:
+    name: Dev iOS and iPadOS
+    uses: ./.github/workflows/_build-and-package.yml
+    with:
+      platform: iOS
+      configuration: Release
+      run-tests: false
+      lint: true
+      sideload-package: true
+      upload-artifacts: true
+      artifact-name: dev-ios
+      release-channel: dev
+      version-suffix: "-dev.${{ github.run_number }}"
+    secrets: inherit
+
+  dev-macos:
+    name: Dev macOS
+    uses: ./.github/workflows/_build-and-package.yml
+    with:
+      platform: macOS
+      configuration: Release
+      run-tests: false
+      lint: false
+      sideload-package: true
+      upload-artifacts: true
+      artifact-name: dev-macos
+      release-channel: dev
+      version-suffix: "-dev.${{ github.run_number }}"
+    secrets: inherit
+
+  summary:
+    name: Summary
+    needs:
+      - dev-ios
+      - dev-macos
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write summary
+        shell: bash
+        env:
+          IOS_RESULT: ${{ needs.dev-ios.result }}
+          MACOS_RESULT: ${{ needs.dev-macos.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Development build"
+            echo
+            echo "| Platform | Result |"
+            echo "| --- | --- |"
+            echo "| iOS and iPadOS | $IOS_RESULT |"
+            echo "| macOS | $MACOS_RESULT |"
+            echo
+            echo "[Run]($RUN_URL)"
+          } >> "$GITHUB_STEP_SUMMARY"

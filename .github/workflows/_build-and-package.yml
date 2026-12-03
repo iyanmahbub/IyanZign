@@ -66,9 +66,25 @@ on:
         description: macOS runner label. Leave empty to use the MACOS_RUNNER repository variable or the Intel default.
         type: string
         default: ""
+      sideload-package:
+        description: Build an unsigned sideload-ready package when no signing certificate is configured.
+        type: boolean
+        default: false
+      version-suffix:
+        description: Suffix appended to artifact file names, for example -nightly.42.
+        type: string
+        default: ""
+      release-channel:
+        description: Release channel written into build metadata (stable, rc, beta, alpha, nightly, dev).
+        type: string
+        default: ""
+      universal-macos:
+        description: Build Apple silicon and Intel slices for macOS packages.
+        type: boolean
+        default: true
     outputs:
       version:
-        description: Version read from the VERSION file.
+        description: Version read from Config/VERSION.
         value: ${{ jobs.build.outputs.version }}
       build-number:
         description: Build number derived from the commit count.
@@ -106,6 +122,7 @@ jobs:
       BUNDLE_ID: com.iyanzign.app
       CONFIGURATION: ${{ inputs.configuration }}
       PLATFORM: ${{ inputs.platform }}
+      VERSION_SUFFIX: ${{ inputs.version-suffix }}
       SIGNING_CERTIFICATE_BASE64: ${{ secrets.SIGNING_CERTIFICATE_BASE64 }}
       SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
@@ -151,11 +168,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(tr -d '[:space:]' < VERSION)"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::VERSION must contain MAJOR.MINOR.PATCH, found '$version'"
+          version="$(tr -d '[:space:]' < Config/VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Config/VERSION must contain MAJOR.MINOR.PATCH with an optional prerelease, found '$version'"
             exit 1
           fi
+          marketing="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
           build_number="$(git rev-list --count HEAD)"
           if compgen -G "*.xcworkspace" > /dev/null; then
             kind="workspace"
@@ -170,8 +188,15 @@ jobs:
             kind="none"
             root=""
           fi
+          if [[ -n "$VERSION_SUFFIX" ]]; then
+            artifact_version="${version%%-*}${VERSION_SUFFIX}"
+          else
+            artifact_version="$version"
+          fi
           {
             echo "version=$version"
+            echo "marketing=$marketing"
+            echo "artifact-version=$artifact_version"
             echo "build-number=$build_number"
             echo "project-kind=$kind"
             echo "project-root=$root"
@@ -228,7 +253,7 @@ jobs:
         if: inputs.lint
         run: |
           set -euo pipefail
-          if ! find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+          if ! find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
             echo "No Swift sources present yet; lint skipped."
             exit 0
           fi
@@ -239,7 +264,7 @@ jobs:
           swiftlint version
           log="$RUNNER_TEMP/swiftlint.log"
           status=0
-          swiftlint lint --strict 2>&1 | tee "$log" || status=$?
+          swiftlint lint --strict --config .swiftlint.yml 2>&1 | tee "$log" || status=$?
           # Every violation becomes a check annotation so the failure is readable
           # without downloading the job log.
           { grep -E "(: warning: |: error: )" "$log" | head -n 40 | while IFS= read -r line; do
@@ -269,12 +294,13 @@ jobs:
       - name: Build, test, or archive (Xcode project)
         if: steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project'
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION: ${{ steps.meta.outputs.artifact-version }}
+          MARKETING: ${{ steps.meta.outputs.marketing }}
           BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
           SCHEME: ${{ steps.scheme.outputs.scheme }}
           ROOT_FLAG: ${{ steps.scheme.outputs.root-flag }}
           RUN_TESTS: ${{ inputs.run-tests }}
-          ARCHIVE: ${{ inputs.archive }}
+          ARCHIVE: ${{ inputs.archive && env.SIGNING_CERTIFICATE_BASE64 != '' }}
           DERIVED_DATA: ${{ runner.temp }}/DerivedData
           ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
           REPORTS_DIR: ${{ runner.temp }}/Reports
@@ -305,10 +331,12 @@ jobs:
           # shellcheck disable=SC2206
           root_flag=($ROOT_FLAG)
           flags=(-scheme "$SCHEME" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA"
-                 CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$VERSION"
+                 CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$MARKETING"
+                 IYANZIGN_RELEASE_VERSION="$VERSION"
                  PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
           if [[ "$PLATFORM" == "macOS" ]]; then
             destination="platform=macOS"
+            flags+=(ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO)
           else
             destination="generic/platform=iOS"
           fi
@@ -351,12 +379,13 @@ jobs:
 
       - name: Export archive
         id: export
-        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        if: inputs.export && env.SIGNING_CERTIFICATE_BASE64 != '' && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         env:
           EXPORT_METHOD: ${{ inputs.export-method }}
           TEAM_ID: ${{ inputs.team-id }}
           ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
           EXPORT_DIR: ${{ runner.temp }}/Export
+          ARTIFACT_VERSION: ${{ steps.meta.outputs.artifact-version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -385,6 +414,18 @@ jobs:
           fi
           xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportPath "$EXPORT_DIR" \
             -exportOptionsPlist "$options" -allowProvisioningUpdates
+          # Normalize exported installer names so every channel publishes the
+          # same versioned artifact names regardless of the export method.
+          for package in "$EXPORT_DIR"/*.ipa "$EXPORT_DIR"/*.pkg; do
+            [[ -e "$package" ]] || continue
+            case "$package" in
+              *.ipa) target="$EXPORT_DIR/IyanZign-${ARTIFACT_VERSION}.ipa" ;;
+              *.pkg) target="$EXPORT_DIR/IyanZign-${ARTIFACT_VERSION}-macOS.pkg" ;;
+            esac
+            if [[ "$package" != "$target" ]]; then
+              mv "$package" "$target"
+            fi
+          done
           {
             echo "packages<<EOF"
             find "$EXPORT_DIR" -maxdepth 1 \( -name '*.ipa' -o -name '*.pkg' -o -name '*.app' -o -name '*.zip' -o -name '*.dmg' \) -exec basename {} \; | sort
@@ -392,10 +433,76 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           ls -la "$EXPORT_DIR"
 
-      - name: Validate exported packages
-        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+      - name: Package the signed macOS disk image and archive
+        if: inputs.export && env.SIGNING_CERTIFICATE_BASE64 != '' && inputs.platform == 'macOS' && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
+          ARTIFACT_VERSION: ${{ steps.meta.outputs.artifact-version }}
+          ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
+          EXPORT_DIR: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=""
+          for candidate in "$EXPORT_DIR"/*.app "$ARCHIVE_PATH/Products/Applications"/*.app; do
+            if [[ -d "$candidate" ]]; then
+              app="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$app" ]]; then
+            echo "::error::No macOS application bundle was produced for packaging."
+            exit 1
+          fi
+          ditto -c -k --keepParent "$app" "$EXPORT_DIR/IyanZign-${ARTIFACT_VERSION}-macOS.zip"
+          hdiutil create -volname "IyanZign" -srcfolder "$app" -ov -format UDZO \
+            "$EXPORT_DIR/IyanZign-${ARTIFACT_VERSION}-macOS.dmg"
+          ls -la "$EXPORT_DIR"
+
+      - name: Generate the signed software bill of materials
+        if: inputs.export && env.SIGNING_CERTIFICATE_BASE64 != '' && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        env:
+          VERSION: ${{ steps.meta.outputs.artifact-version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          EXPORT_DIR: ${{ runner.temp }}/Export
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$EXPORT_DIR" "$VERSION" "$BUILD_NUMBER" "$PLATFORM" "$CHANNEL" <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+
+          dist, version, build, platform, channel = sys.argv[1:6]
+          files = []
+          for name in sorted(os.listdir(dist)):
+              path = os.path.join(dist, name)
+              if not os.path.isfile(path):
+                  continue
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(chunk)
+              files.append({"name": name, "size": os.path.getsize(path), "sha256": digest.hexdigest()})
+          document = {
+              "spdxVersion": "SPDX-2.3",
+              "name": "IyanZign",
+              "version": version,
+              "build": build,
+              "platform": platform,
+              "channel": channel,
+              "files": files,
+          }
+          with open(os.path.join(dist, f"IyanZign-{version}-{platform}-SBOM.json"), "w", encoding="utf-8") as handle:
+              json.dump(document, handle, indent=2)
+              handle.write("\n")
+          PY
+
+      - name: Validate exported packages
+        if: inputs.export && env.SIGNING_CERTIFICATE_BASE64 != '' && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        env:
+          VERSION: ${{ steps.meta.outputs.artifact-version }}
           BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
           EXPORT_DIR: ${{ runner.temp }}/Export
         shell: bash
@@ -430,7 +537,7 @@ jobs:
           done
 
       - name: Write checksums
-        if: inputs.export && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        if: inputs.export && env.SIGNING_CERTIFICATE_BASE64 != '' && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         working-directory: ${{ runner.temp }}/Export
         shell: bash
         run: |
@@ -443,7 +550,7 @@ jobs:
           fi
 
       - name: Upload packages
-        if: inputs.upload-artifacts
+        if: inputs.upload-artifacts && inputs.export && env.SIGNING_CERTIFICATE_BASE64 != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-${{ inputs.configuration }}
@@ -474,3 +581,237 @@ jobs:
       build-number: ${{ steps.meta.outputs.build-number }}
       project-kind: ${{ steps.meta.outputs.project-kind }}
       exported-packages: ${{ steps.export.outputs.packages }}
+
+  signing-gate:
+    name: Resolve packaging mode
+    if: inputs.sideload-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      unsigned: ${{ steps.gate.outputs.unsigned }}
+    steps:
+      - name: Check whether a signing identity exists
+        id: gate
+        shell: bash
+        env:
+          SIGNING_CERTIFICATE_BASE64: ${{ secrets.SIGNING_CERTIFICATE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${SIGNING_CERTIFICATE_BASE64:-}" ]]; then
+            echo "unsigned=false" >> "$GITHUB_OUTPUT"
+            echo "A signing identity is available; the signed export owns packaging."
+          else
+            echo "unsigned=true" >> "$GITHUB_OUTPUT"
+            echo "No signing identity is available; unsigned sideload packages will be produced."
+          fi
+
+  package-unsigned:
+    name: Package unsigned ${{ inputs.platform }}
+    needs: signing-gate
+    if: inputs.sideload-package && needs.signing-gate.outputs.unsigned == 'true'
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: com.iyanzign.app
+      PLATFORM: ${{ inputs.platform }}
+      VERSION_SUFFIX: ${{ inputs.version-suffix }}
+      REQUESTED_CHANNEL: ${{ inputs.release-channel }}
+      UNIVERSAL_MACOS: ${{ inputs.universal-macos }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select toolchain
+        if: inputs.xcode-version != ''
+        env:
+          XCODE_VERSION: ${{ inputs.xcode-version }}
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if compgen -G "*.xcworkspace" > /dev/null || compgen -G "*.xcodeproj" > /dev/null; then
+            echo "A project or workspace is checked in; generation is not required."
+            exit 0
+          fi
+          if ! command -v xcodegen > /dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate --spec project.yml
+
+      - name: Resolve package metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < Config/VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::VERSION must be MAJOR.MINOR.PATCH with an optional prerelease, found '$version'"
+            exit 1
+          fi
+          marketing="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          build_number="$(git rev-list --count HEAD)"
+          channel="$REQUESTED_CHANNEL"
+          if [[ -z "$channel" ]]; then
+            if [[ "$version" == *-* ]]; then
+              channel="$(printf '%s' "$version" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z]+).*/\1/')"
+            else
+              channel="stable"
+            fi
+          fi
+          if [[ -n "$VERSION_SUFFIX" ]]; then
+            artifact_version="${version%%-*}${VERSION_SUFFIX}"
+          else
+            artifact_version="$version"
+          fi
+          {
+            echo "version=$version"
+            echo "marketing=$marketing"
+            echo "build-number=$build_number"
+            echo "channel=$channel"
+            echo "artifact-version=$artifact_version"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$version marketing=$marketing build=$build_number channel=$channel"
+
+      - name: Build the unsigned application
+        id: build
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.marketing }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.artifact-version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          set -euo pipefail
+          derived="$RUNNER_TEMP/DerivedDataUnsigned"
+          if compgen -G "*.xcworkspace" > /dev/null; then
+            root_flag=(-workspace "$(ls -d -- *.xcworkspace | head -n 1)")
+          else
+            root_flag=(-project "$(ls -d -- *.xcodeproj | head -n 1)")
+          fi
+          flags=(-scheme IyanZign -configuration Release -derivedDataPath "$derived"
+                 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+                 MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+                 IYANZIGN_RELEASE_VERSION="$RELEASE_VERSION"
+                 IYANZIGN_RELEASE_CHANNEL="$CHANNEL"
+                 PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
+          if [[ "$PLATFORM" == "macOS" ]]; then
+            destination="platform=macOS"
+            if [[ "$UNIVERSAL_MACOS" == "true" ]]; then
+              flags+=(ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO)
+            fi
+            app_path="$derived/Build/Products/Release/IyanZign.app"
+          else
+            destination="generic/platform=iOS"
+            app_path="$derived/Build/Products/Release-iphoneos/IyanZign.app"
+          fi
+          xcodebuild "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
+          if [[ ! -d "$app_path" ]]; then
+            echo "::error::Expected application not found at $app_path"
+            find "$derived/Build/Products" -maxdepth 2 -name '*.app' -print || true
+            exit 1
+          fi
+          echo "app-path=$app_path" >> "$GITHUB_OUTPUT"
+
+      - name: Package the sideload-ready artifacts
+        id: package
+        shell: bash
+        env:
+          ARTIFACT_VERSION: ${{ steps.meta.outputs.artifact-version }}
+          APP_PATH: ${{ steps.build.outputs.app-path }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
+          if [[ "$PLATFORM" == "iOS" ]]; then
+            mkdir -p "$dist/Payload"
+            cp -R "$APP_PATH" "$dist/Payload/"
+            (
+              cd "$dist"
+              zip -qry "IyanZign-${ARTIFACT_VERSION}.ipa" Payload
+            )
+            rm -rf "$dist/Payload"
+          else
+            ditto -c -k --keepParent "$APP_PATH" "$dist/IyanZign-${ARTIFACT_VERSION}-macOS.zip"
+            hdiutil create -volname "IyanZign" -srcfolder "$APP_PATH" -ov -format UDZO \
+              "$dist/IyanZign-${ARTIFACT_VERSION}-macOS.dmg"
+          fi
+          ls -la "$dist"
+
+      - name: Validate the unsigned package
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.artifact-version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          APP_PATH: ${{ steps.build.outputs.app-path }}
+        run: |
+          set -euo pipefail
+          args=(--allow-unsigned --expected-version "$VERSION" --build-number "$BUILD_NUMBER" --platform "$PLATFORM")
+          if [[ "$PLATFORM" == "iOS" ]]; then
+            python3 Scripts/validate_ipa.py "${args[@]}" "$RUNNER_TEMP"/dist/*.ipa
+          else
+            python3 Scripts/validate_ipa.py "${args[@]}" "$APP_PATH"
+          fi
+
+      - name: Generate the software bill of materials
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.artifact-version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build-number }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/dist" "$VERSION" "$BUILD_NUMBER" "$PLATFORM" "$CHANNEL" <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+
+          dist, version, build, platform, channel = sys.argv[1:6]
+          files = []
+          for name in sorted(os.listdir(dist)):
+              path = os.path.join(dist, name)
+              if not os.path.isfile(path):
+                  continue
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(chunk)
+              files.append({"name": name, "size": os.path.getsize(path), "sha256": digest.hexdigest()})
+          document = {
+              "spdxVersion": "SPDX-2.3",
+              "name": "IyanZign",
+              "version": version,
+              "build": build,
+              "platform": platform,
+              "channel": channel,
+              "files": files,
+          }
+          with open(os.path.join(dist, f"IyanZign-{version}-{platform}-SBOM.json"), "w", encoding="utf-8") as handle:
+              json.dump(document, handle, indent=2)
+              handle.write("\n")
+          PY
+
+      - name: Write checksums
+        working-directory: ${{ runner.temp }}/dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          files="$(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -exec basename {} \; | sort)"
+          shasum -a 256 $files > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload unsigned packages
+        if: inputs.upload-artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}-${{ inputs.platform }}-unsigned
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 14

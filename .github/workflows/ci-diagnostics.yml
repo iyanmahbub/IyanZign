@@ -76,16 +76,16 @@ jobs:
         run: |
           set -euo pipefail
           echo "fixed=false" >> "$GITHUB_OUTPUT"
-          if ! find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
+          if ! find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' -print -quit 2>/dev/null | grep -q .; then
             echo "No Swift sources present; nothing to repair."
             exit 0
           fi
           if ! command -v swiftlint > /dev/null 2>&1; then
             brew install swiftlint
           fi
-          swiftlint --fix --quiet || true
+          swiftlint --fix --quiet --config .swiftlint.yml || true
           if command -v swift-format > /dev/null 2>&1; then
-            find IyanZign IyanZignCore IyanZignShared IyanZignTests IyanZignUITests Extensions -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place || true
+            find IyanZignApp IyanZignCore IyanZignShared Extensions IyanZignTests -name '*.swift' -print0 2>/dev/null | xargs -0 swift-format format --in-place || true
           fi
           if git diff --quiet; then
             echo "No automatic repairs were possible."

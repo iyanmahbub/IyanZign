@@ -50,17 +50,17 @@ jobs:
           failures: list[str] = []
           skipped_directories = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__"}
 
-          # 1. VERSION holds a semantic version.
-          version = open("VERSION", encoding="utf-8").read().strip()
-          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-              failures.append(f"VERSION must be MAJOR.MINOR.PATCH, found {version!r}")
+          # 1. Config/VERSION holds a semantic version.
+          version = open("Config/VERSION", encoding="utf-8").read().strip()
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
+              failures.append(f"Config/VERSION must be MAJOR.MINOR.PATCH with optional prerelease, found {version!r}")
 
           # 2. CHANGELOG opens with the mandated header and keeps an Unreleased section.
-          changelog = open("CHANGELOG.md", encoding="utf-8").read()
+          changelog = open("Docs/CHANGELOG.md", encoding="utf-8").read()
           if not changelog.startswith("# Changelog\n\nAll notable changes to **IyanZign** will be documented in this file.\n"):
-              failures.append("CHANGELOG.md must open with the mandated header")
+              failures.append("Docs/CHANGELOG.md must open with the mandated header")
           if "## [Unreleased]" not in changelog:
-              failures.append("CHANGELOG.md must contain an [Unreleased] section")
+              failures.append("Docs/CHANGELOG.md must contain an [Unreleased] section")
 
           # 3. No single-child nested directories anywhere in the repository.
           for root, directories, files in os.walk("."):

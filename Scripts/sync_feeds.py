@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
 """Synchronize published release metadata into the documentation site.
 
-The script reads the GitHub Releases API for the IyanZign repository
-(authenticated with ``GITHUB_TOKEN`` when present, unauthenticated otherwise)
-and regenerates two files inside the documentation directory:
+The script reads the GitHub Releases API for the repository that owns the
+current checkout (authenticated with ``GITHUB_TOKEN`` when present,
+unauthenticated otherwise) and regenerates four files inside the
+documentation directory:
+
+``apps.json``
+    A multi-version catalog that sideloaders can subscribe to. It carries the
+    product identity and one entry per published package version with the
+    download URL, size, and SHA-256 digest.
 
 ``releases.json``
-    Machine-readable feed: tag, version, publication date, prerelease and
-    draft flags, release notes, page URL, minimum OS version, and every
-    downloadable asset with its size, digest, and URL.
+    A channel-aware feed: every release is classified as stable, beta, rc,
+    alpha, nightly, or dev, and grouped under its channel.
 
 ``appcast.xml``
-    An Atom feed with one entry per release and one enclosure per package
-    asset, suitable for in-app update checks.
+    A Sparkle-compatible RSS appcast with one item per release and one
+    enclosure per package asset, suitable for in-app update checks.
+
+``catalogs.json``
+    The audited, de-duplicated curated source list consumed by the portal
+    explorer. It is generated from ``Resources/default-sources.json``.
 
 Output is deterministic: identical release data always produces byte-identical
 files (stable key order, sorted assets, UTC timestamps). Pass ``--check`` in
@@ -28,6 +37,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import re
@@ -38,8 +48,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
-from xml.sax.saxutils import escape
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit, urlunsplit
 
 APP_NAME = "IyanZign"
 BUNDLE_ID = "com.iyanzign.app"
@@ -48,7 +58,8 @@ DEFAULT_API_BASE = "https://api.github.com"
 API_VERSION = "2022-11-28"
 USER_AGENT = f"{APP_NAME}-feed-synchronizer"
 
-ATOM_NS = "http://www.w3.org/2005/Atom"
+SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+DC_NS = "http://purl.org/dc/elements/1.1/"
 
 ASSET_TYPES = {
     ".ipa": "application/octet-stream",
@@ -67,9 +78,32 @@ MINIMUM_OS_PATTERNS = (
     re.compile(r"minimum\s+(?:ios|ipados|macos)\s*[:\-]\s*`?(?P<version>\d+(?:\.\d+){0,2})`?", re.IGNORECASE),
 )
 
+CHANNEL_ORDER = ("stable", "rc", "beta", "alpha", "nightly", "dev")
+
 
 class FeedError(RuntimeError):
     """Raised when release data cannot be retrieved or processed."""
+
+
+def classify_channel(version: str, prerelease: bool) -> str:
+    """Map a version string and prerelease flag to a release channel."""
+    lowered = version.lower()
+    for channel in ("nightly", "alpha", "beta", "rc", "dev"):
+        if re.search(rf"(?:^|[.-]){channel}(?:[.-]\d+)?$", lowered) or f"-{channel}." in lowered:
+            return channel
+    if prerelease or "-" in lowered:
+        return "beta"
+    return "stable"
+
+
+def version_core(version: str) -> str:
+    """Return the numeric MAJOR.MINOR.PATCH prefix of a version."""
+    match = re.match(r"^(\d+\.\d+\.\d+)", version)
+    return match.group(1) if match else version
+
+
+def utc_today() -> str:
+    return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
 @dataclass
@@ -90,10 +124,18 @@ class Asset:
             label=payload.get("label"),
         )
 
+    @property
+    def sha256(self) -> Optional[str]:
+        if self.digest and str(self.digest).lower().startswith("sha256:"):
+            return str(self.digest).split(":", 1)[1].lower()
+        return None
+
     def to_dict(self) -> Dict[str, Any]:
         data: Dict[str, Any] = {"name": self.name, "size": self.size, "url": self.url}
         if self.digest:
             data["digest"] = str(self.digest)
+        if self.sha256:
+            data["sha256"] = self.sha256
         if self.label:
             data["label"] = str(self.label)
         return data
@@ -121,31 +163,56 @@ class Release:
     def from_api(cls, payload: Dict[str, Any]) -> "Release":
         tag = str(payload.get("tag_name", "")).strip()
         notes = str(payload.get("body") or "")
+        assets = sorted(
+            (Asset.from_api(item) for item in payload.get("assets", []) or []),
+            key=lambda asset: asset.name,
+        )
+        # Release notes carry the SHA256SUMS block published beside the
+        # packages. Use it as a fallback when the API does not expose an
+        # asset digest, so in-app verification always has an expected value.
+        checksums: Dict[str, str] = {}
+        for match in re.finditer(r"^([0-9a-fA-F]{64})\s+\*?([^\r\n]+?)\s*$", notes, re.M):
+            checksums[match.group(2)] = match.group(1).lower()
+        for asset in assets:
+            if not asset.sha256 and asset.name in checksums:
+                asset.digest = f"sha256:{checksums[asset.name]}"
+        version = tag[1:] if tag.startswith("v") else tag
+        if not re.match(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$", version):
+            for asset in assets:
+                match = re.match(r"^IyanZign-(.+?)(?:-macOS)?\.(?:ipa|dmg|zip)$", asset.name)
+                if match and re.match(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$", match.group(1)):
+                    version = match.group(1)
+                    break
         return cls(
             tag=tag,
-            version=tag[1:] if tag.startswith("v") else tag,
+            version=version,
             name=str(payload.get("name") or tag),
             draft=bool(payload.get("draft", False)),
             prerelease=bool(payload.get("prerelease", False)),
             published_at=payload.get("published_at"),
             url=str(payload.get("html_url", "")),
             notes=notes,
-            assets=sorted(
-                (Asset.from_api(item) for item in payload.get("assets", []) or []),
-                key=lambda asset: asset.name,
-            ),
+            assets=assets,
             minimum_os=extract_minimum_os(notes),
         )
 
     @property
+    def channel(self) -> str:
+        return classify_channel(self.version, self.prerelease)
+
+    @property
     def updated_timestamp(self) -> Optional[str]:
-        """ISO-8601 timestamp used for Atom ``updated`` elements."""
         return self.published_at
+
+    @property
+    def package_assets(self) -> List[Asset]:
+        return [asset for asset in self.assets if os.path.splitext(asset.name)[1].lower() in {".ipa", ".dmg", ".zip", ".pkg"}]
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "tag": self.tag,
             "version": self.version,
+            "channel": self.channel,
             "name": self.name,
             "draft": self.draft,
             "prerelease": self.prerelease,
@@ -158,7 +225,6 @@ class Release:
 
 
 def extract_minimum_os(notes: str) -> Optional[str]:
-    """Find the minimum OS version declared in the release notes."""
     for pattern in MINIMUM_OS_PATTERNS:
         match = pattern.search(notes)
         if match:
@@ -231,62 +297,225 @@ def fetch_releases(
     return releases[:limit]
 
 
+def changelog_date(path: Path, version: str) -> Optional[str]:
+    """Return the release date recorded for ``version`` in CHANGELOG.md."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(rf"^## \[{re.escape(version)}\]\s+-\s+(\d{{4}}-\d{{2}}-\d{{2}})\s*$", text, re.M)
+    return match.group(1) if match else None
+
+
+def version_entries(
+    releases: Sequence[Release],
+    repository: str,
+    current_version: Optional[str],
+    pending_date: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Build the multi-version catalog list, newest release first."""
+    entries: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for release in releases:
+        for asset in release.package_assets:
+            if not asset.name.lower().endswith(".ipa"):
+                continue
+            entry = {
+                "version": release.version,
+                "date": (release.published_at or "")[:10] or utc_today(),
+                "downloadURL": asset.url,
+                "size": asset.size,
+                "sha256": asset.sha256 or "",
+                "channel": release.channel,
+                "minimumOS": release.minimum_os or "17.0",
+            }
+            entries.append(entry)
+            seen.add(release.version)
+            break
+    if current_version and current_version not in seen:
+        channel = classify_channel(current_version, "-" in current_version)
+        entries.insert(
+            0,
+            {
+                "version": current_version,
+                "date": pending_date or utc_today(),
+                "downloadURL": f"https://github.com/{repository}/releases/download/v{current_version}/{APP_NAME}-{current_version}.ipa",
+                "size": 0,
+                "sha256": "",
+                "channel": channel,
+                "minimumOS": "17.0",
+                "pending": True,
+            },
+        )
+    return entries
+
+
+def render_apps(
+    releases: Sequence[Release],
+    repository: str,
+    site_url: str,
+    current_version: Optional[str],
+    pending_date: Optional[str] = None,
+) -> str:
+    versions = version_entries(releases, repository, current_version, pending_date)
+    latest = versions[0] if versions else None
+    app_entry: Dict[str, Any] = {
+        "name": APP_NAME,
+        "identifier": BUNDLE_ID,
+        "bundleIdentifier": BUNDLE_ID,
+        "developerName": APP_NAME,
+        "subtitle": "Precision-crafted releases for Apple platforms",
+        "localizedDescription": "Native iPhone, iPad, and Mac application with a private, local-first release portal.",
+        "iconURL": f"{site_url}website/assets/logo.svg",
+        "tintColor": "38BDF8",
+        "category": "utilities",
+        "versions": versions,
+    }
+    if latest:
+        app_entry.update(
+            {
+                "version": latest["version"],
+                "versionDate": latest["date"],
+                "downloadURL": latest["downloadURL"],
+                "size": latest["size"],
+                "sha256": latest["sha256"],
+            }
+        )
+    document = {
+        "name": APP_NAME,
+        "identifier": BUNDLE_ID,
+        "sourceURL": f"{site_url}feeds/apps.json",
+        "subtitle": "Precision-crafted releases for Apple platforms",
+        "description": "Native iPhone, iPad, and Mac application with a private, local-first release portal.",
+        "iconURL": f"{site_url}website/assets/logo.svg",
+        "tintColor": "38BDF8",
+        "apps": [app_entry],
+        "versions": versions,
+        "channels": {channel: [v["version"] for v in versions if v["channel"] == channel] for channel in CHANNEL_ORDER},
+    }
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
 def render_json(releases: Sequence[Release], repository: str) -> str:
+    channels: Dict[str, List[Dict[str, Any]]] = {channel: [] for channel in CHANNEL_ORDER}
+    for release in releases:
+        channels.setdefault(release.channel, []).append(release.to_dict())
     document = {
         "project": APP_NAME,
         "bundle_identifier": BUNDLE_ID,
         "repository": repository,
+        "channels": channels,
         "releases": [release.to_dict() for release in releases],
     }
     return json.dumps(document, indent=2, ensure_ascii=False, sort_keys=False) + "\n"
 
 
 def render_appcast(releases: Sequence[Release], repository: str, site_url: str) -> str:
-    ET.register_namespace("", ATOM_NS)
-    feed = ET.Element(f"{{{ATOM_NS}}}feed")
-    ET.SubElement(feed, f"{{{ATOM_NS}}}id").text = f"{site_url.rstrip('/')}/appcast.xml"
-    ET.SubElement(feed, f"{{{ATOM_NS}}}title").text = f"{APP_NAME} releases"
-    subtitle = ET.SubElement(feed, f"{{{ATOM_NS}}}subtitle")
-    subtitle.text = "Update feed for IyanZign on iOS, iPadOS, and macOS"
-    ET.SubElement(feed, f"{{{ATOM_NS}}}generator").text = f"{APP_NAME} feed synchronizer"
-    updated = max((r.published_at or "" for r in releases), default=None)
-    if updated:
-        ET.SubElement(feed, f"{{{ATOM_NS}}}updated").text = updated
-    for rel, href in (("self", f"{site_url.rstrip('/')}/appcast.xml"), ("alternate", f"https://github.com/{repository}/releases")):
-        ET.SubElement(feed, f"{{{ATOM_NS}}}link", {"rel": rel, "href": href})
-    ET.SubElement(feed, f"{{{ATOM_NS}}}link", {"rel": "releases", "href": f"{site_url.rstrip('/')}/releases.json", "type": "application/json"})
-
+    ET.register_namespace("sparkle", SPARKLE_NS)
+    ET.register_namespace("dc", DC_NS)
+    rss = ET.Element("rss", {"version": "2.0", "xmlns:sparkle": SPARKLE_NS})
+    channel = ET.SubElement(rss, "channel")
+    ET.SubElement(channel, "title").text = f"{APP_NAME} releases"
+    ET.SubElement(channel, "link").text = site_url
+    ET.SubElement(channel, "description").text = "Update feed for IyanZign on iOS, iPadOS, and macOS"
+    ET.SubElement(channel, "language").text = "en"
+    ET.SubElement(channel, f"{{{DC_NS}}}creator").text = APP_NAME
     for release in releases:
-        entry = ET.SubElement(feed, f"{{{ATOM_NS}}}entry")
-        ET.SubElement(entry, f"{{{ATOM_NS}}}id").text = release.url or release.tag
-        ET.SubElement(entry, f"{{{ATOM_NS}}}title").text = release.name or f"{APP_NAME} {release.version}"
-        timestamp = release.updated_timestamp
-        if timestamp:
-            ET.SubElement(entry, f"{{{ATOM_NS}}}updated").text = timestamp
+        item = ET.SubElement(channel, "item")
+        ET.SubElement(item, "title").text = release.name or f"{APP_NAME} {release.version}"
+        if release.published_at:
+            try:
+                parsed = dt.datetime.fromisoformat(release.published_at.replace("Z", "+00:00"))
+                ET.SubElement(item, "pubDate").text = parsed.strftime("%a, %d %b %Y %H:%M:%S %z")
+            except ValueError:
+                ET.SubElement(item, "pubDate").text = release.published_at
         if release.url:
-            ET.SubElement(entry, f"{{{ATOM_NS}}}link", {"rel": "alternate", "type": "text/html", "href": release.url})
-        if release.prerelease:
-            ET.SubElement(entry, f"{{{ATOM_NS}}}category", {"term": "prerelease", "label": "Pre-release"})
-        for asset in release.assets:
+            ET.SubElement(item, "link").text = release.url
+        ET.SubElement(item, f"{{{SPARKLE_NS}}}channel").text = release.channel
+        ET.SubElement(item, f"{{{SPARKLE_NS}}}shortVersionString").text = release.version
+        ET.SubElement(item, f"{{{SPARKLE_NS}}}version").text = version_core(release.version)
+        if release.minimum_os:
+            ET.SubElement(item, f"{{{SPARKLE_NS}}}minimumSystemVersion").text = release.minimum_os
+        description = ET.SubElement(item, "description")
+        description.text = release.notes.strip() or "See the release page for details."
+        for asset in release.package_assets:
             if not asset.url:
                 continue
-            ET.SubElement(
-                entry,
-                f"{{{ATOM_NS}}}link",
-                {
-                    "rel": "enclosure",
-                    "href": asset.url,
-                    "length": str(asset.size),
-                    "type": asset.content_type,
-                    "title": asset.label or asset.name,
-                },
-            )
-        content = ET.SubElement(entry, f"{{{ATOM_NS}}}content", {"type": "html"})
-        content.text = escape(release.notes.strip() or "See the release page for details.")
-
-    ET.indent(feed, space="  ")
-    body = ET.tostring(feed, encoding="unicode")
+            attributes = {
+                "url": asset.url,
+                "length": str(asset.size),
+                "type": asset.content_type,
+                f"{{{SPARKLE_NS}}}version": version_core(release.version),
+                f"{{{SPARKLE_NS}}}shortVersionString": release.version,
+            }
+            if asset.sha256:
+                attributes[f"{{{SPARKLE_NS}}}sha256"] = asset.sha256
+            ET.SubElement(item, "enclosure", attributes)
+    ET.indent(rss, space="  ")
+    body = ET.tostring(rss, encoding="unicode")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
+
+
+def canonicalize_url(value: str) -> str:
+    """Normalize a catalog URL for duplicate detection."""
+    value = value.strip()
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value.lower().rstrip("/")
+    scheme = (parts.scheme or "https").lower()
+    host = (parts.hostname or "").lower()
+    port = parts.port
+    if port and not (scheme == "https" and port == 443) and not (scheme == "http" and port == 80):
+        host = f"{host}:{port}"
+    path = re.sub(r"/{2,}", "/", parts.path or "/").rstrip("/") or "/"
+    return urlunsplit((scheme, host, path, parts.query, ""))
+
+
+def load_catalogs(path: Path) -> Tuple[List[Dict[str, Any]], List[str], Optional[str]]:
+    """Read, validate, and de-duplicate the curated source list."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise FeedError(f"cannot read {path}: {exc}") from exc
+    sources = payload.get("sources") if isinstance(payload, dict) else None
+    generated_at = payload.get("generatedAt") if isinstance(payload, dict) else None
+    if not isinstance(sources, list):
+        raise FeedError(f"{path} has no 'sources' array")
+    seen: Dict[str, Dict[str, Any]] = {}
+    findings: List[str] = []
+    for index, item in enumerate(sources, start=1):
+        if not isinstance(item, dict):
+            findings.append(f"entry {index}: not an object; dropped")
+            continue
+        url = str(item.get("url", "")).strip()
+        if not url.startswith("https://"):
+            findings.append(f"entry {index}: non-HTTPS URL {url!r}; dropped")
+            continue
+        key = canonicalize_url(url)
+        if key in seen:
+            findings.append(f"entry {index}: duplicate of {seen[key].get('id')} ({url}); dropped")
+            continue
+        normalized = {
+            "id": str(item.get("id") or f"iyanzign-catalog-{len(seen) + 1:03d}"),
+            "name": str(item.get("name") or f"IyanZign Catalog {len(seen) + 1:02d}"),
+            "url": url,
+            "verified": bool(item.get("verified", False)),
+            "applicationCount": item.get("applicationCount") if isinstance(item.get("applicationCount"), int) else None,
+        }
+        seen[key] = normalized
+    ordered = sorted(seen.values(), key=lambda source: source["id"])
+    return ordered, findings, str(generated_at) if generated_at else None
+
+
+def render_catalogs(sources: Sequence[Dict[str, Any]], generated_at: Optional[str]) -> str:
+    document = {
+        "project": APP_NAME,
+        "generatedAt": generated_at or "",
+        "count": len(sources),
+        "sources": list(sources),
+    }
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
 def write_if_changed(path: Path, content: str, check_only: bool) -> bool:
@@ -310,13 +539,15 @@ def write_if_changed(path: Path, content: str, check_only: bool) -> bool:
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="sync_feeds.py",
-        description="Regenerate the IyanZign documentation release feed from GitHub Releases.",
+        description="Regenerate the IyanZign documentation feeds from GitHub Releases.",
     )
     parser.add_argument("--repo", default=default_repository(), help="Owner/name of the repository (default: GITHUB_REPOSITORY, else the origin remote)")
     parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN") or None, help="API token; defaults to GITHUB_TOKEN when set")
     parser.add_argument("--api-url", default=DEFAULT_API_BASE, help=f"API base URL (default: {DEFAULT_API_BASE})")
-    parser.add_argument("--docs-dir", type=Path, default=Path("Docs"), help="Directory receiving releases.json and appcast.xml (default: Docs)")
-    parser.add_argument("--site-url", default=None, help="Public documentation site URL; derived from --repo by default")
+    parser.add_argument("--docs-dir", type=Path, default=Path("Docs"), help="Documentation directory containing the feeds/ output folder (default: Docs)")
+    parser.add_argument("--site-url", default=None, help="Public documentation site URL; resolved from --repo by default")
+    parser.add_argument("--sources", type=Path, default=Path("Resources/default-sources.json"), help="Curated source list used for catalogs.json")
+    parser.add_argument("--version-file", type=Path, default=Path("Config/VERSION"), help="Version file used for the pending catalog entry")
     parser.add_argument("--limit", type=int, default=20, help="Maximum number of releases to include (default: 20)")
     parser.add_argument("--include-drafts", action="store_true", help="Include draft releases (requires an authenticated request)")
     parser.add_argument("--check", action="store_true", help="Fail with exit code 1 when the committed files would change")
@@ -340,27 +571,43 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not args.include_drafts:
         releases = [release for release in releases if not release.draft]
 
-    json_document = render_json(releases, args.repo)
-    appcast_document = render_appcast(releases, args.repo, site_url)
+    current_version: Optional[str] = None
+    try:
+        current_version = args.version_file.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        current_version = None
+
+    try:
+        catalogs, findings, catalogs_generated_at = load_catalogs(args.sources)
+    except FeedError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for finding in findings:
+        print(f"catalog audit: {finding}", file=sys.stderr)
+
+    pending_date = changelog_date(Path("Docs/CHANGELOG.md"), current_version) if current_version else None
+    documents = {
+        "apps.json": render_apps(releases, args.repo, site_url, current_version, pending_date),
+        "releases.json": render_json(releases, args.repo),
+        "appcast.xml": render_appcast(releases, args.repo, site_url),
+        "catalogs.json": render_catalogs(catalogs, catalogs_generated_at),
+    }
 
     if args.dry_run:
-        print(f"# {args.docs_dir / 'releases.json'}\n{json_document}")
-        print(f"# {args.docs_dir / 'appcast.xml'}\n{appcast_document}")
+        for name, content in documents.items():
+            print(f"# {args.docs_dir / 'feeds' / name}\n{content}")
         return 0
 
-    targets = (
-        (args.docs_dir / "releases.json", json_document),
-        (args.docs_dir / "appcast.xml", appcast_document),
-    )
     drifted: List[str] = []
-    for path, content in targets:
+    for name, content in documents.items():
+        path = args.docs_dir / "feeds" / name
         try:
             changed = write_if_changed(path, content, args.check)
         except OSError as exc:
             print(f"error: cannot write {path}: {exc}", file=sys.stderr)
             return 2
         state = "drift" if (changed and args.check) else ("updated" if changed else "unchanged")
-        print(f"{state:>9}  {path}  ({len(releases)} release{'s' if len(releases) != 1 else ''})")
+        print(f"{state:>9}  {path}")
         if changed:
             drifted.append(str(path))
 

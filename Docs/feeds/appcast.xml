@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>IyanZign releases</title>
+    <link>https://iyanmahbub.github.io/IyanZign/</link>
+    <description>Update feed for IyanZign on iOS, iPadOS, and macOS</description>
+    <language>en</language>
+    <dc:creator>IyanZign</dc:creator>
+  </channel>
+</rss>

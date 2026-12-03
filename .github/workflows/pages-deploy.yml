@@ -10,9 +10,10 @@ on:
     paths:
       - "Docs/**"
       - "README.md"
-      - "VERSION"
-      - "CHANGELOG.md"
+      - "Config/VERSION"
+      - "Docs/CHANGELOG.md"
       - "Scripts/sync_feeds.py"
+      - "Resources/default-sources.json"
       - ".github/workflows/pages-deploy.yml"
   workflow_dispatch:
 
@@ -43,8 +44,10 @@ jobs:
             --token "$FEED_TOKEN" \
             --docs-dir Docs \
             --limit 20
-          python3 -c 'import json; json.load(open("Docs/releases.json", encoding="utf-8")); print("releases.json is valid JSON")'
-          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/appcast.xml"); print("appcast.xml is well-formed XML")'
+          python3 -c 'import json; json.load(open("Docs/feeds/releases.json", encoding="utf-8")); print("releases.json is valid JSON")'
+          python3 -c 'import json; json.load(open("Docs/feeds/apps.json", encoding="utf-8")); print("apps.json is valid JSON")'
+          python3 -c 'import json; json.load(open("Docs/feeds/catalogs.json", encoding="utf-8")); print("catalogs.json is valid JSON")'
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/feeds/appcast.xml"); print("appcast.xml is well-formed XML")'
 
       - name: Bind the bootstrappers to this repository
         shell: bash
@@ -52,7 +55,7 @@ jobs:
           SITE_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="v$(tr -d '[:space:]' < VERSION)"
+          tag="v$(tr -d '[:space:]' < Config/VERSION)"
           for script in Docs/install.sh Docs/install.ps1; do
             sed -i "s|__REPOSITORY__|${SITE_REPOSITORY}|g; s|__VERSION__|${tag}|g" "$script"
             grep -q "$SITE_REPOSITORY" "$script"
