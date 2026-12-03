@@ -19,7 +19,7 @@ final class SourceOrderingTests: XCTestCase {
         rank: Int? = nil
     ) -> IZSavedSource {
         IZSavedSource(
-            url: URL(string: "https://example.invalid/\(name).json")!,
+            url: URL(string: "https://example.invalid/\(name).json") ?? URL(fileURLWithPath: "/"),
             name: name,
             addedAt: addedAt,
             isHidden: hidden,

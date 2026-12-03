@@ -481,14 +481,16 @@ public actor IZAppSigner {
             let sliceBytes = binary.subdata(in: slice.offset..<(slice.offset + slice.length))
             let padded = try sealedSlice(
                 sliceBytes,
-                url: url,
-                identifier: identifier,
-                isMain: isMain,
-                identity: identity,
-                entitlements: entitlements,
-                algorithm: algorithm,
-                adHoc: adHoc,
-                resourceDirectoryDigest: resourceDirectoryDigest
+                request: SliceRequest(
+                    url: url,
+                    identifier: identifier,
+                    isMain: isMain,
+                    identity: identity,
+                    entitlements: entitlements,
+                    algorithm: algorithm,
+                    adHoc: adHoc,
+                    resourceDirectoryDigest: resourceDirectoryDigest
+                )
             )
             rewritten.append((slice, padded))
         }
@@ -502,17 +504,26 @@ public actor IZAppSigner {
     /// The resource directory is re-sealed here and compared with the digest the
     /// caller supplied, so a bundle mutated mid-signature is rejected rather
     /// than sealed with a digest that no longer matches.
-    private func sealedSlice(
-        _ sliceBytes: Data,
-        url: URL,
-        identifier: String,
-        isMain: Bool,
-        identity: IZCryptoIdentity?,
-        entitlements: Data?,
-        algorithm: IZDigest.Algorithm,
-        adHoc: Bool,
-        resourceDirectoryDigest: Data?
-    ) throws -> Data {
+    private struct SliceRequest {
+        let url: URL
+        let identifier: String
+        let isMain: Bool
+        let identity: IZCryptoIdentity?
+        let entitlements: Data?
+        let algorithm: IZDigest.Algorithm
+        let adHoc: Bool
+        let resourceDirectoryDigest: Data?
+    }
+
+    private func sealedSlice(_ sliceBytes: Data, request: SliceRequest) throws -> Data {
+        let url = request.url
+        let identifier = request.identifier
+        let isMain = request.isMain
+        let identity = request.identity
+        let entitlements = request.entitlements
+        let algorithm = request.algorithm
+        let adHoc = request.adHoc
+        let resourceDirectoryDigest = request.resourceDirectoryDigest
         let clean = try IZMachO.strippingSignature(from: sliceBytes)
         let padded = Self.padded(clean, alignment: IZMachO.signatureAlignment)
         let request = IZCodeDirectoryRequest(

@@ -149,14 +149,13 @@ struct IyanZignWidgetBundle: WidgetBundle {
 
 #if canImport(ActivityKit)
 import ActivityKit
-import WidgetKit
 import SwiftUI
+import WidgetKit
 
 /// Live operation presentation for the Lock Screen and Dynamic Island.
 struct IyanZignLiveActivity: Widget {
     var body: some WidgetConfiguration {
-        ActivityConfiguration(for: IZOperationActivityAttributes.self) {
-            context in
+        ActivityConfiguration(for: IZOperationActivityAttributes.self) { context in
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label(context.attributes.operation, systemImage: "signature")

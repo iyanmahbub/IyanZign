@@ -151,7 +151,7 @@ enum SelfHealFixtures {
         let version = IZSourceVersion(
             version: "2.0.0",
             downloadURL: URL(string: "https://example.invalid/app.ipa")!,
-            sizeInBytes: 1_024,
+            sizeInBytes: 1024,
             minimumOSVersion: "17.0"
         )
         let app = IZSourceApp(
