@@ -126,8 +126,7 @@ struct IZWidgetView: View {
     }
 }
 
-@main
-struct IyanZignWidget: Widget {
+struct IyanZignHomeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "com.iyanzign.app.widget", provider: IZWidgetProvider()) { entry in
             IZWidgetView(entry: entry)
@@ -137,3 +136,74 @@ struct IyanZignWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
+
+@main
+struct IyanZignWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        IyanZignHomeWidget()
+        if #available(iOS 16.2, *) {
+            IyanZignLiveActivity()
+        }
+    }
+}
+
+#if canImport(ActivityKit)
+import ActivityKit
+import WidgetKit
+import SwiftUI
+
+/// Live operation presentation for the Lock Screen and Dynamic Island.
+struct IyanZignLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: IZOperationActivityAttributes.self) {
+            context in
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(context.attributes.operation, systemImage: "signature")
+                        .font(.headline)
+                    Spacer()
+                    Text(context.state.stage)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Text(context.attributes.subject)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                ProgressView(value: context.state.progress)
+                    .tint(context.state.failed ? .red : .accentColor)
+            }
+            .padding()
+            .activityBackgroundTint(.black.opacity(0.65))
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label(context.attributes.operation, systemImage: "signature")
+                        .font(.caption)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(context.state.stage)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(context.attributes.subject)
+                            .font(.caption)
+                            .lineLimit(1)
+                        ProgressView(value: context.state.progress)
+                            .tint(context.state.failed ? .red : .accentColor)
+                    }
+                }
+            } compactLeading: {
+                Image(systemName: "signature")
+            } compactTrailing: {
+                Text("\(Int(context.state.progress * 100))%")
+                    .font(.caption2.monospacedDigit())
+            } minimal: {
+                Image(systemName: context.state.failed ? "xmark" : "signature")
+            }
+        }
+    }
+}
+#endif

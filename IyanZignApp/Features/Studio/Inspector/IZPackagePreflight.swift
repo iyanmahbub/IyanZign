@@ -9,6 +9,8 @@
 
 import Foundation
 import IyanZignCore
+import ImageIO
+import UniformTypeIdentifiers
 
 struct IZPreFlightResult: Sendable {
     let packageURL: URL
@@ -33,6 +35,7 @@ actor IZPackagePreflight {
         try IZArchive.extractAll(data, to: work)
         let bundle = try applicationBundle(in: payload)
         try rewriteInfo(in: bundle, configuration: configuration)
+        try stripBundleContents(in: bundle, configuration: configuration)
         if let icon = configuration.iconPNGData {
             try writeIcons(icon, into: bundle)
         }
@@ -75,7 +78,7 @@ actor IZPackagePreflight {
             fields["CFBundleName"] = configuration.displayName
         }
         if !configuration.bundleIdentifier.isEmpty {
-            fields["CFBundleIdentifier"] = configuration.bundleIdentifier
+            fields["CFBundleIdentifier"] = resolvedBundleIdentifier(from: configuration)
         }
         if !configuration.version.isEmpty {
             fields["CFBundleShortVersionString"] = configuration.version
@@ -87,6 +90,11 @@ actor IZPackagePreflight {
         // the package adopt the current design; enabling it keeps the legacy
         // metrics for applications that have not been audited yet.
         fields["UIDesignRequiresCompatibility"] = !configuration.liquidGlassCompatibility
+        if configuration.enablesFilesSharing {
+            fields["UIFileSharingEnabled"] = true
+            fields["LSSupportsOpeningDocumentsInPlace"] = true
+            fields["UISupportsDocumentBrowser"] = true
+        }
         let encoded = try PropertyListSerialization.data(
             fromPropertyList: fields,
             format: .xml,
@@ -96,13 +104,22 @@ actor IZPackagePreflight {
     }
 
     private func writeIcons(_ data: Data, into bundle: URL) throws {
-        let names = [
-            "AppIcon60x60@2x.png",
-            "AppIcon60x60@3x.png",
-            "AppIcon76x76@2x~ipad.png"
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width == image.height,
+              image.width >= 120 else {
+            throw IZError.invalidInput("icon artwork must be a square image of at least 120 pixels")
+        }
+        let sizes: [(String, Int)] = [
+            ("AppIcon60x60@2x.png", 120),
+            ("AppIcon60x60@3x.png", 180),
+            ("AppIcon76x76@2x~ipad.png", 152),
+            ("AppIcon83.5x83.5@2x~ipad.png", 167),
+            ("AppIcon1024.png", 1024)
         ]
-        for name in names {
-            try data.write(to: bundle.appendingPathComponent(name), options: .atomic)
+        for (name, side) in sizes {
+            let rendered = try resizedPNG(image, side: side)
+            try rendered.write(to: bundle.appendingPathComponent(name), options: .atomic)
         }
         let url = bundle.appendingPathComponent("Info.plist")
         let info = try Data(contentsOf: url)
@@ -110,7 +127,11 @@ actor IZPackagePreflight {
             as? [String: Any] else {
             return
         }
-        let icons = ["CFBundlePrimaryIcon": ["CFBundleIconFiles": ["AppIcon60x60"]]]
+        let icons = [
+            "CFBundlePrimaryIcon": [
+                "CFBundleIconFiles": ["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5"]
+            ]
+        ]
         fields["CFBundleIcons"] = icons
         fields["CFBundleIcons~ipad"] = icons
         let encoded = try PropertyListSerialization.data(
@@ -119,6 +140,94 @@ actor IZPackagePreflight {
             options: 0
         )
         try encoded.write(to: url, options: .atomic)
+    }
+
+    private func resizedPNG(_ image: CGImage, side: Int) throws -> Data {
+        guard let context = CGContext(
+            data: nil,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else {
+            throw IZError.io("icon surface could not be created")
+        }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let rendered = context.makeImage() else {
+            throw IZError.io("icon could not be rendered")
+        }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw IZError.io("icon encoder could not be created")
+        }
+        CGImageDestinationAddImage(destination, rendered, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw IZError.io("icon could not be encoded")
+        }
+        return output as Data
+    }
+
+    private func resolvedBundleIdentifier(from configuration: IZPreFlightConfiguration) -> String {
+        var value = configuration.bundleIdentifier
+        if !configuration.bundleIdentifierPrefix.isEmpty {
+            let prefix = configuration.bundleIdentifierPrefix.hasSuffix(".")
+                ? configuration.bundleIdentifierPrefix
+                : "\(configuration.bundleIdentifierPrefix)."
+            if !value.hasPrefix(prefix) {
+                value = prefix + value
+            }
+        }
+        if !configuration.bundleIdentifierSuffix.isEmpty {
+            let suffix = configuration.bundleIdentifierSuffix.hasPrefix(".")
+                ? configuration.bundleIdentifierSuffix
+                : ".\(configuration.bundleIdentifierSuffix)"
+            if !value.hasSuffix(suffix) {
+                value += suffix
+            }
+        }
+        return value
+    }
+
+    private func stripBundleContents(in bundle: URL, configuration: IZPreFlightConfiguration) throws {
+        if configuration.removeWatchApps {
+            for name in ["Watch", "WatchKit", "Complications"] {
+                let url = bundle.appendingPathComponent(name, isDirectory: true)
+                if fileManager.fileExists(atPath: url.path) {
+                    try fileManager.removeItem(at: url)
+                }
+            }
+        }
+        if configuration.removeExtensions {
+            for name in ["PlugIns", "Extensions"] {
+                let url = bundle.appendingPathComponent(name, isDirectory: true)
+                if fileManager.fileExists(atPath: url.path) {
+                    try fileManager.removeItem(at: url)
+                }
+            }
+        }
+        if configuration.removeUnusedLanguages {
+            let keep = Set(Bundle.main.preferredLocalizations + ["en", "bn", "Base"])
+            let contents = try fileManager.contentsOfDirectory(
+                at: bundle,
+                includingPropertiesForKeys: nil
+            )
+            for url in contents where url.pathExtension == "lproj" {
+                let language = url.deletingPathExtension().lastPathComponent
+                if !keep.contains(language) {
+                    try fileManager.removeItem(at: url)
+                }
+            }
+        }
     }
 
     private func cleanedEntitlements(in bundle: URL, enabled: Bool) throws -> Data? {

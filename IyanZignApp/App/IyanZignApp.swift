@@ -23,9 +23,21 @@ struct IyanZignApp: App {
     @State private var automation: AutoRenewalCoordinator?
     @AppStorage("IZThemeChoice")
     private var theme = IZThemeChoice.system.rawValue
+    @AppStorage("IZLanguage")
+    private var language = "system"
 
     private var preferredColorScheme: ColorScheme? {
         (IZThemeChoice(rawValue: theme) ?? .system).colorScheme
+    }
+
+    private var locale: Locale {
+        language == "system" ? .autoupdatingCurrent : Locale(identifier: language)
+    }
+
+    private var layoutDirection: LayoutDirection {
+        return Locale.characterDirection(forLanguage: locale.identifier) == .rightToLeft
+            ? .rightToLeft
+            : .leftToRight
     }
 
     init() {
@@ -48,7 +60,11 @@ struct IyanZignApp: App {
                     .environment(credentials)
                     .environment(preferences)
                     .environment(automation)
+                    .environment(automation.updatePreferences)
                     .preferredColorScheme(preferredColorScheme)
+                    .environment(\.locale, locale)
+                    .environment(\.layoutDirection, layoutDirection)
+                    .izThemedRoot()
                     .onOpenURL { url in
                         model.open(url)
                         Task {

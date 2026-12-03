@@ -32,6 +32,34 @@ final class IZAppSignerTests: XCTestCase {
         XCTAssertGreaterThan(signed.count, IZTestSupport.machO().count, "the image must grow")
     }
 
+    func testSignatureCommandIsAddedAndFilledWhenAbsent() throws {
+        let unsigned = IZTestSupport.machO(includingSignatureCommand: false)
+        XCTAssertNil(
+            try IZMachO.signatureSlot(in: unsigned),
+            "the fixture must start without a signature command"
+        )
+        let prepared = try IZMachO.addingSignatureCommand(to: unsigned)
+        let slot = try unwrap(
+            try IZMachO.signatureSlot(in: prepared),
+            "the command must be added into the header padding"
+        )
+        XCTAssertEqual(slot.dataSize, 0, "the new command must start empty")
+        XCTAssertTrue(
+            try IZMachO.hasPlaceholderSignature(in: prepared),
+            "an empty command is a placeholder, not an existing signature"
+        )
+        let blob = Data(repeating: 0x5A, count: 48)
+        let signed = try IZMachO.embedding(blob, in: prepared)
+        let filled = try unwrap(try IZMachO.signatureSlot(in: signed), "the command must survive")
+        XCTAssertEqual(filled.dataSize, blob.count, "the command must describe the blob")
+        XCTAssertFalse(try IZMachO.hasPlaceholderSignature(in: signed), "a filled command is not a placeholder")
+        XCTAssertEqual(
+            try IZMachO.addingSignatureCommand(to: signed),
+            signed,
+            "adding a command twice must be harmless"
+        )
+    }
+
     func testLoadCommandInjectionKeepsSectionOffsets() throws {
         let library = "@executable_path/Frameworks/sample.dylib"
         let injected = try IZMachO.appending(loadDylib: library, to: IZTestSupport.machO())
@@ -43,7 +71,7 @@ final class IZAppSignerTests: XCTestCase {
         let commandCount = try reader.readUInt32()
         let commandBytes = try reader.readUInt32()
         XCTAssertEqual(commandCount, 4, "one load command must be added")
-        XCTAssertEqual(commandBytes, 312, "the command table must grow by the aligned command size")
+        XCTAssertEqual(commandBytes, 320, "the command table must grow by the aligned command size")
         _ = try IZMachO.signatureSlot(in: injected)
     }
 
@@ -161,7 +189,11 @@ final class IZAppSignerTests: XCTestCase {
         )
         let archive = try IZArchive.archive(directoryAt: source)
         let entries = try IZArchive.entries(in: archive)
-        XCTAssertEqual(entries.count, 3, "one directory and two entries must be recorded")
+        XCTAssertEqual(
+            entries.filter { !$0.isDirectory }.count,
+            2,
+            "the executable and the symbolic link must be recorded"
+        )
         let restored = root.appendingPathComponent("restored")
         try IZArchive.extractAll(archive, to: restored)
         let toolPath = restored.appendingPathComponent("Inner/tool").path
@@ -214,6 +246,33 @@ final class IZAppSignerTests: XCTestCase {
         XCTAssertTrue(parsed.includes(certificate: Data([0x01, 0x02])), "the embedded certificate must match")
     }
 
+    func testArchiveRoundTripRestoresNestedDirectories() throws {
+        // Regression: the reader used to take a directory's payload from the
+        // local header, where a directory stores zero bytes. Extraction then
+        // created the folder but dropped the files below it, so a re-signed
+        // package lost every nested resource. The central directory length is
+        // authoritative and must be used instead.
+        let root = try IZTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("Payload/Sample.app")
+        try FileManager.default.createDirectory(
+            at: source.appendingPathComponent("Base.lproj"),
+            withIntermediateDirectories: true
+        )
+        let text = String(repeating: "nested resource \n", count: 40)
+        try Data(text.utf8).write(to: source.appendingPathComponent("Base.lproj/Localizable.strings"))
+        try Data("executable".utf8).write(to: source.appendingPathComponent("Sample"))
+        let archive = try IZArchive.archive(directoryAt: root.appendingPathComponent("Payload"))
+        let restored = root.appendingPathComponent("Restored")
+        try IZArchive.extractAll(archive, to: restored)
+        let restoredFile = restored.appendingPathComponent("Sample.app/Base.lproj/Localizable.strings")
+        XCTAssertEqual(
+            try String(contentsOf: restoredFile, encoding: .utf8),
+            text,
+            "a file below two directories must survive the round trip"
+        )
+    }
+
     func testCoreTrustExportProducesLoadablePackage() async throws {
         let root = try IZTestSupport.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -224,10 +283,19 @@ final class IZAppSignerTests: XCTestCase {
         XCTAssertEqual(report.bundleIdentifier, "com.iyanzign.sample", "the report must name the signed bundle")
         XCTAssertEqual(report.signedSlices, 1, "one architecture slice must be signed")
         XCTAssertEqual(report.teamIdentifier, "ad-hoc", "an ad-hoc export carries no team")
+        XCTAssertEqual(report.revocation, .unchecked, "an ad-hoc export performs no responder check")
         let entries = try IZArchive.entries(in: try Data(contentsOf: output))
         XCTAssertTrue(
             entries.contains { $0.path.hasSuffix("Sample.app/Sample") },
             "the signed executable must be present"
         )
+        let executable = try unwrap(
+            entries.first { $0.path.hasSuffix("Sample.app/Sample") },
+            "the signed executable must be listed"
+        )
+        let signed = try IZArchive.extract(executable, from: try Data(contentsOf: output))
+        XCTAssertGreaterThan(signed.count, IZTestSupport.machO().count, "the signature must be embedded")
+        let slot = try unwrap(try IZMachO.signatureSlot(in: signed), "the signed slice must keep its command")
+        XCTAssertGreaterThan(slot.dataSize, 0, "the command must point at an embedded signature")
     }
 }

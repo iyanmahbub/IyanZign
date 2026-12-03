@@ -30,6 +30,24 @@ final class IZAppModel {
     var jitStatus = "Not requested."
     /// Packages waiting for the bulk signing tray.
     var signingQueue: [IZSigningQueueItem] = []
+    /// Shared update policy and recently installed update history.
+    let updatePreferences = IZUpdatePreferences.shared
+    /// Live state for each morphing install control, keyed by release identifier.
+    var installOperations: [String: IZInstallOperation] = [:]
+    /// Downloaded and imported artifacts shown by the library.
+    var libraryArtifacts: [IZLibraryArtifact] = []
+    /// Newest-first activity timeline.
+    var activityEvents: [IZActivityEvent] = []
+    /// Saved pre-flight configurations.
+    var signingPresets: [IZSigningPreset] = [.standard]
+    /// Cancellation handles for in-flight install operations.
+    @ObservationIgnored
+    var installTasks: [String: Task<Void, Never>] = [:]
+    /// Requests waiting for one of the two transfer slots.
+    @ObservationIgnored
+    var pendingInstallRequests: [(key: String, entry: IZCatalogEntry, offer: IZCatalogVersionOffer)] = []
+    /// Maximum concurrent download/install pipelines.
+    static let installConcurrencyLimit = 2
     /// Signed packages retained for one-tap renewal.
     var signedRecords: [IZSignedApplicationRecord] = []
     /// Quick action the root scene should perform next.
@@ -44,9 +62,15 @@ final class IZAppModel {
     private let tunnel: IZLoopbackTunnel
     private let healer: IZAutoHealer
     private let backup: IZBackupManager
-    private let downloader = IZPackageDownloader()
+    let downloader = IZPackageDownloader()
     /// Preference key that retains the signed-package ledger.
     static let recordsKey = "IZSignedApplicationRecords"
+    /// Preference key that retains the activity timeline.
+    static let activityKey = "IZLibraryActivity"
+    /// File that records an interrupted cleanup.
+    static let cleanupManifestName = "cleanup-manifest.json"
+    /// Preference key that retains signing presets.
+    static let presetsKey = "IZSigningPresets"
 
     init() {
         let root = IZAppPaths.runtimeRoot
@@ -59,6 +83,8 @@ final class IZAppModel {
         )
         statusMessage = IZAppPaths.summary
         signedRecords = Self.decodeRecords(UserDefaults.standard.data(forKey: Self.recordsKey))
+        activityEvents = Self.decodeActivity(UserDefaults.standard.data(forKey: Self.activityKey))
+        signingPresets = Self.decodePresets(UserDefaults.standard.data(forKey: Self.presetsKey))
     }
 
     /// Route an inbound link or file.
@@ -88,6 +114,8 @@ final class IZAppModel {
         defer { isBusy = false }
         await drainInbox()
         applications = await runtime.installedApplications()
+        await refreshLibraryArtifacts()
+        await resumeInterruptedCleanup()
         publishSharedState()
         statusMessage = applications.isEmpty
             ? "No applications are installed in the virtual runtime yet."
@@ -119,11 +147,17 @@ final class IZAppModel {
 
     /// Ask the healer for just-in-time compilation.
     func enableJIT() async {
+        let bundle = applications.first?.bundleIdentifier ?? "com.iyanzign.app"
+        await enableJIT(for: bundle)
+    }
+
+    /// Ask the healer for just-in-time compilation on a specific bundle.
+    func enableJIT(for bundleIdentifier: String) async {
         isBusy = true
         defer { isBusy = false }
         let target = IZJITTarget(
             device: IZJITDevice(udid: "current", name: "Paired device"),
-            bundleIdentifier: applications.first?.bundleIdentifier ?? "com.iyanzign.app"
+            bundleIdentifier: bundleIdentifier
         )
         do {
             let status = try await healer.enableJIT(for: target)
@@ -141,23 +175,43 @@ final class IZAppModel {
             statusMessage = "That entry does not serve a download."
             return
         }
+        let oldVersion = installedVersions(of: entry.app.bundleIdentifier?.lowercased() ?? "").first
         isBusy = true
         defer { isBusy = false }
         statusMessage = "Downloading \(entry.app.name) \(version.version)."
+        let activityID = UUID().uuidString
+        IZOperationActivityCenter.shared.start(
+            operationID: activityID,
+            operation: "Install",
+            subject: entry.app.name,
+            stage: "Downloading"
+        )
         do {
             let package = try await downloader.download(version.downloadURL, named: entry.app.packageName)
             statusMessage = "Installing \(entry.app.name) \(version.version)."
+            IZOperationActivityCenter.shared.update(progress: 0.6, stage: "Installing")
             let app = try await runtime.install(package: package)
+            IZOperationActivityCenter.shared.finish(stage: "Installed")
             applications = await runtime.installedApplications()
             publishSharedState()
+            if let oldVersion {
+                updatePreferences.record(
+                    bundleIdentifier: app.sourceBundleIdentifier,
+                    displayName: app.displayName,
+                    from: oldVersion,
+                    to: version.version
+                )
+            }
             statusMessage = "Installed \(app.displayName) \(version.version)."
         } catch {
+            IZOperationActivityCenter.shared.finish(stage: "Failed", failed: true)
             statusMessage = IZDiagnostics.describe(error)
         }
     }
 
     /// Download one chosen release from one source and install it.
     func downloadVersion(_ offer: IZCatalogVersionOffer) async {
+        let oldVersion = installedVersions(of: offer.app.bundleIdentifier?.lowercased() ?? "").first
         isBusy = true
         defer { isBusy = false }
         statusMessage = "Downloading \(offer.app.name) \(offer.version.version)."
@@ -167,23 +221,51 @@ final class IZAppModel {
             let app = try await runtime.install(package: package)
             applications = await runtime.installedApplications()
             publishSharedState()
+            if let oldVersion {
+                updatePreferences.record(
+                    bundleIdentifier: app.sourceBundleIdentifier,
+                    displayName: app.displayName,
+                    from: oldVersion,
+                    to: offer.version.version
+                )
+            }
             statusMessage = "Installed \(app.displayName) \(offer.version.version)."
         } catch {
             statusMessage = IZDiagnostics.describe(error)
         }
     }
 
-    /// Drain packages the share sheet deposited into the shared inbox.
+    /// Drain packages the share sheet deposited into the shared inbox and run
+    /// any actions Shortcuts queued while the app was closed.
     func drainInbox() async {
         let items = IZAppGroupStore.inbox()
-        guard !items.isEmpty else { return }
         for item in items {
             guard let container = IZAppGroup.containerURL else { continue }
             let url = container.appendingPathComponent(item.relativePath)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             await importDroppedFile(url)
         }
-        IZAppGroupStore.clearInbox()
+        if !items.isEmpty {
+            IZAppGroupStore.clearInbox()
+        }
+        for intent in IZAppGroupStore.pendingIntents() {
+            switch intent.action {
+            case .sign:
+                if let path = intent.packagePath {
+                    let url = URL(fileURLWithPath: path)
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        await importDroppedFile(url)
+                    }
+                }
+            case .enableJIT:
+                await enableJIT(for: intent.bundleIdentifier ?? "")
+            case .checkUpdates:
+                route = .library
+            case .refreshSources:
+                route = .sources
+            }
+        }
+        IZAppGroupStore.clearIntents()
         if pendingSharedSource != nil {
             route = .sources
             statusMessage = "A shared source is waiting to be added."
@@ -195,15 +277,35 @@ final class IZAppModel {
     func availableUpdates(in catalog: IZCatalog) -> [IZCatalogEntry] {
         catalog.entries.filter { entry in
             guard let bundle = entry.app.bundleIdentifier?.lowercased(),
-                  let served = entry.app.latestVersion?.version else {
+                  let served = entry.app.latestVersion?.version,
+                  updatePreferences.isApplicationEnabled(bundle),
+                  updatePreferences.isSourceEnabled(entry.app.source.id),
+                  !updatePreferences.isSkipped(version: served, bundleIdentifier: bundle) else {
                 return false
             }
-            return installedVersions(of: bundle).contains { $0 != served }
+            return installedVersions(of: bundle).contains { installed in
+                guard let left = IZSemanticVersion(installed), let right = IZSemanticVersion(served) else {
+                    return installed.compare(served, options: .numeric) == .orderedAscending
+                }
+                return left < right
+            }
         }
     }
 
+    /// Update every supplied entry in order, recording history as each succeeds.
+    func updateAll(_ entries: [IZCatalogEntry]) async {
+        guard !entries.isEmpty else {
+            statusMessage = "Every installed application is up to date."
+            return
+        }
+        for entry in entries {
+            await downloadAndInstall(entry)
+        }
+        statusMessage = "Finished \(entries.count) update(s)."
+    }
+
     /// Versions on disk for every copy of `bundle`, read from the bundles.
-    private func installedVersions(of bundle: String) -> [String] {
+    func installedVersions(of bundle: String) -> [String] {
         applications
             .filter { $0.sourceBundleIdentifier.lowercased() == bundle }
             .compactMap { app in
@@ -326,6 +428,24 @@ final class IZAppModel {
     }
 
     // MARK: - Private
+
+    private static func decodePresets(_ data: Data?) -> [IZSigningPreset] {
+        guard let data,
+              let presets = try? JSONDecoder().decode([IZSigningPreset].self, from: data),
+              !presets.isEmpty else {
+            return [.standard]
+        }
+        return presets
+    }
+
+    private static func decodeActivity(_ data: Data?) -> [IZActivityEvent] {
+        guard let data else {
+            return []
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([IZActivityEvent].self, from: data)) ?? []
+    }
 
     private static func decodeRecords(_ data: Data?) -> [IZSignedApplicationRecord] {
         guard let data else {

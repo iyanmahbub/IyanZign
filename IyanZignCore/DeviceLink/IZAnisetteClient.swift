@@ -49,6 +49,27 @@ public struct IZAnisetteData: Sendable, Equatable {
     }
 }
 
+/// One endpoint's measured health.
+public struct IZAnisetteBenchmark: Sendable, Equatable, Identifiable {
+    /// Endpoint URL string.
+    public var id: String { server.absoluteString }
+    /// Benchmarked endpoint.
+    public let server: URL
+    /// Round trip in seconds, nil when the endpoint failed.
+    public let latency: TimeInterval?
+    /// Whether this endpoint produced a usable identity.
+    public let isHealthy: Bool
+    /// Failure detail, empty on success.
+    public let detail: String
+
+    public init(server: URL, latency: TimeInterval?, isHealthy: Bool, detail: String) {
+        self.server = server
+        self.latency = latency
+        self.isHealthy = isHealthy
+        self.detail = detail
+    }
+}
+
 /// Multi-server machine identity provider.
 public actor IZAnisetteClient {
     /// User agent Apple's daemon presents; services treat it as a native client.
@@ -123,6 +144,80 @@ public actor IZAnisetteClient {
         throw IZError.wrap(lastError, as: IZError.authentication)
     }
 
+    /// Fetch a machine identity over a dedicated WebSocket connection.
+    ///
+    /// A separate session per server prevents cookies, throttling, and challenge
+    /// state from leaking across the pool. The request body and response schema
+    /// match the HTTP endpoint.
+    public func fetchOverWebSocket() async throws -> IZAnisetteData {
+        if let cached, let cacheExpiry, cacheExpiry > now() {
+            return cached
+        }
+        for server in rotation() {
+            do {
+                let data = try await requestIdentitySocket(from: server)
+                guard data.isUsable else {
+                    throw IZError.protocolViolation("provisioner returned an incomplete identity")
+                }
+                cached = data
+                cacheExpiry = now().addingTimeInterval(90)
+                markHealthy(server)
+                return data
+            } catch let error as IZError {
+                record(failure: error, on: server)
+            } catch {
+                record(failure: .transport(error.localizedDescription), on: server)
+            }
+        }
+        throw IZError.authentication("no WebSocket provisioner is reachable")
+    }
+
+    /// Measure every configured endpoint without sharing cached state.
+    public func benchmark() async -> [IZAnisetteBenchmark] {
+        var results: [IZAnisetteBenchmark] = []
+        for server in servers {
+            let clock = ContinuousClock()
+            let start = clock.now
+            do {
+                let identity = try await requestIdentity(from: server)
+                let elapsed = start.duration(to: clock.now)
+                let seconds = Double(elapsed.components.seconds)
+                    + Double(elapsed.components.attoseconds) / 1e18
+                markHealthy(server)
+                results.append(
+                    IZAnisetteBenchmark(
+                        server: server,
+                        latency: seconds,
+                        isHealthy: identity.isUsable,
+                        detail: identity.isUsable ? "" : "incomplete identity"
+                    )
+                )
+            } catch {
+                let elapsed = start.duration(to: clock.now)
+                let seconds = Double(elapsed.components.seconds)
+                    + Double(elapsed.components.attoseconds) / 1e18
+                let detail = IZDiagnostics.describe(error)
+                record(failure: IZError.wrap(error, as: IZError.transport), on: server)
+                results.append(
+                    IZAnisetteBenchmark(
+                        server: server,
+                        latency: seconds,
+                        isHealthy: false,
+                        detail: detail
+                    )
+                )
+            }
+        }
+        return results.sorted {
+            switch ($0.latency, $1.latency) {
+            case let (left?, right?): return left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.id < $1.id
+            }
+        }
+    }
+
     /// Provision a session on the active server, as required by newer accounts.
     public func provision(organization: String, session: String) async throws {
         guard let server = rotation().first else {
@@ -176,6 +271,65 @@ public actor IZAnisetteClient {
         guard let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any] else {
             throw IZError.protocolViolation("provisioner returned a non-object payload")
         }
+        return try identity(from: object)
+    }
+
+    private func requestIdentitySocket(from server: URL) async throws -> IZAnisetteData {
+        guard var components = URLComponents(url: server, resolvingAgainstBaseURL: false) else {
+            throw IZError.invalidInput("provisioner URL is malformed")
+        }
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        components.path = "/v3/client_info"
+        guard let url = components.url else {
+            throw IZError.invalidInput("provisioner WebSocket URL is malformed")
+        }
+        var request = URLRequest(url: url)
+        for (field, value) in requestHeaders(additional: [
+            "X-Apple-I-Request-Context": "akd"
+        ]) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        let session = URLSession(configuration: configuration)
+        let socket = session.webSocketTask(with: request)
+        socket.resume()
+        defer {
+            socket.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+        try await socket.send(.string("{}"))
+        let message = try await withThrowingTaskGroup(of: URLSessionWebSocketTask.Message.self) {
+            group -> URLSessionWebSocketTask.Message in
+            group.addTask {
+                try await socket.receive()
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(20))
+                throw IZError.transport("provisioner WebSocket timed out")
+            }
+            guard let message = try await group.next() else {
+                throw IZError.transport("provisioner WebSocket closed")
+            }
+            group.cancelAll()
+            return message
+        }
+        let body: Data
+        switch message {
+        case .string(let text):
+            body = Data(text.utf8)
+        case .data(let data):
+            body = data
+        @unknown default:
+            throw IZError.protocolViolation("provisioner WebSocket returned an unknown message")
+        }
+        guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            throw IZError.protocolViolation("provisioner returned a non-object payload")
+        }
+        return try identity(from: object)
+    }
+
+    private func identity(from object: [String: Any]) throws -> IZAnisetteData {
         func text(_ keys: [String]) -> String? {
             for key in keys {
                 if let value = object[key] as? String, !value.isEmpty {

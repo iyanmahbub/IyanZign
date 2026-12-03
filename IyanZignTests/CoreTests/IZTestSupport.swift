@@ -22,13 +22,20 @@ enum IZTestSupport {
     /// Build a thin 64-bit Mach-O image with `__TEXT`, `__LINKEDIT`, and a
     /// zero-length `LC_CODE_SIGNATURE` command.
     static func machO() -> Data {
+        machO(includingSignatureCommand: true)
+    }
+
+    /// Build a thin 64-bit Mach-O image with `__TEXT` and `__LINKEDIT`. With
+    /// `includingSignatureCommand` false the image carries no signature
+    /// command at all, which is the shape an unsigned packer emits.
+    static func machO(includingSignatureCommand: Bool) -> Data {
         var writer = IZBinaryWriter()
         writer.append(UInt32(0xFEED_FACF))
         writer.append(arm64)
         writer.append(UInt32(0))
         writer.append(UInt32(2))
-        writer.append(UInt32(3))
-        writer.append(UInt32(240))
+        writer.append(UInt32(includingSignatureCommand ? 3 : 2))
+        writer.append(UInt32(includingSignatureCommand ? 240 : 224))
         writer.append(UInt32(0))
         writer.append(UInt32(0))
         writer.append(
@@ -51,10 +58,12 @@ enum IZTestSupport {
                 sections: []
             )
         )
-        writer.append(UInt32(0x1D))
-        writer.append(UInt32(16))
-        writer.append(UInt32(0))
-        writer.append(UInt32(0))
+        if includingSignatureCommand {
+            writer.append(UInt32(0x1D))
+            writer.append(UInt32(16))
+            writer.append(UInt32(0))
+            writer.append(UInt32(0))
+        }
         var image = writer.data
         image.append(Data(repeating: 0x90, count: textSectionOffset - image.count))
         image.append(Data(repeating: 0x11, count: 0x100))

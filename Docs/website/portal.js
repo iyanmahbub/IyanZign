@@ -14,17 +14,24 @@
 
   const I18N = {
     en: {
-      nav_install: "Install", nav_preview: "Preview", nav_catalogs: "Catalogs", nav_setup: "Setup", nav_verify: "Verify",
+      nav_overview: "Overview", nav_install: "Install", nav_catalogs: "Sources & IPAs",
+      nav_compat: "Compatibility", nav_changelog: "Changelog", nav_security: "Security", nav_faq: "FAQ",
+      nav_preview: "Preview", nav_setup: "Setup", nav_verify: "Verify",
       status_checking: "Checking…", settings_open: "Open portal settings",
       preview_eyebrow: "Interactive preview", preview_title: "Four screens. Zero compromises.",
-      preview_body: "Explore the app shell exactly as it ships: dashboard, signer, sources, and settings. The simulator uses the same live release feed as this page.",
-      sim_dashboard: "Dashboard", sim_signer: "Signer", sim_sources: "Sources", sim_settings: "Settings",
-      preview_f1_title: "Dashboard", preview_f1_body: "One glance shows installed apps, the active release channel, signature health, and the next renewal window.",
-      preview_f2_title: "Signer", preview_f2_body: "Import an IPA, choose a saved certificate, and sign on-device without sending a single byte to a server.",
-      preview_f3_title: "Sources", preview_f3_body: "Browse the curated catalog, search the full index, and subscribe to any compatible feed with one tap.",
-      preview_f4_title: "Settings", preview_f4_body: "Switch channels, verify the installed binary, export a redacted support bundle, and read the privacy promise.",
+      preview_body: "Explore the app shell exactly as it ships: the home command center, discover, virtual containers, and the certificate pass. The simulator uses the same live release feed as this page.",
+      sim_dashboard: "Home", sim_discover: "Discover", sim_containers: "Containers", sim_certificates: "Certificates",
+      sim_home_title: "Command Center", sim_discover_title: "Discover", sim_containers_title: "Virtual Containers", sim_certificates_title: "Certificates",
+      sim_featured: "Featured", sim_official: "Official catalog", sim_featured_body: "Signed releases, refreshed every night.",
+      sim_categories: "Categories", sim_virtual: "Running copies", sim_isolated: "Isolated container",
+      sim_containers_body: "Each copy keeps its own bundle identifier, preferences, and storage.",
+      sim_pass: "Certificate pass", sim_pass_body: "Expiry, revocation, and the next renewal in one view.",
+      preview_f1_title: "Home", preview_f1_body: "One glance shows installed apps, the active release channel, signature health, and the next renewal window.",
+      preview_f2_title: "Discover", preview_f2_body: "A featured shelf, sixteen categories, and one merged catalog searchable by name, bundle identifier, or source.",
+      preview_f3_title: "Virtual Containers", preview_f3_body: "Two copies of the same app run side by side, each with its own bundle identity, defaults, and data container.",
+      preview_f4_title: "Certificates", preview_f4_body: "A pass that shows the signing identity, its expiry, revocation state, and the next scheduled renewal.",
       catalogs_eyebrow: "Catalog explorer", catalogs_title: "Every curated feed, searchable.",
-      catalogs_body: "The 84-source index ships inside the app. Search it, inspect the canonical endpoint, subscribe with a deep link, or scan the QR code on another device.",
+      catalogs_body: "Curated feeds ship inside the app. Search the index, inspect the canonical endpoint, subscribe with a deep link, or scan the QR code on another device.",
       catalogs_search: "Search name, URL, or category…", catalogs_more: "Show more",
       setup_eyebrow: "Setup wizard", setup_title: "Choose your installation path.",
       setup_body: "Pick the tool you already use. The wizard gives you the exact source URL, the deep link, and a QR code — nothing is installed automatically.",
@@ -58,6 +65,18 @@
       catalogs_empty: "No catalogs match your search.", catalogs_verified: "Verified", catalogs_unverified: "Unverified",
       catalogs_apps: "apps", catalogs_subscribe: "Subscribe", catalogs_scan: "QR",
       qr_title: "Scan to subscribe", qr_subtitle: "Point a camera at this code to add the catalog.",
+      changelog_eyebrow: "Release history", changelog_title: "Every release, in order.",
+      changelog_body: "The timeline below is generated from the published release feed, so it always matches the package the download button serves.",
+      changelog_empty: "The first public release is being prepared. Watch the repository for the beta tag.",
+      security_eyebrow: "Security model", security_title: "Three pillars. No exceptions.",
+      security_body: "The portal is a static site. It carries no analytics, stores nothing on a server, and verifies every package with the browser's own cryptography.",
+      faq_eyebrow: "Answers", faq_title: "Frequently asked questions.", faq_body: "Short answers to the questions that arrive most often.",
+      toast_track: "Installation track updated", toast_step: "Step updated", toast_consent: "Direct install unlocked",
+      toast_github: "Opening the repository",
+      palette_open: "Search the portal", palette_close: "Close search",
+      palette_placeholder: "Jump to a section, a catalog, or a command…",
+      palette_empty: "No section, catalog, or command matches that query.",
+      palette_sections: "Section", palette_catalogs: "Catalog", palette_actions: "Action",
     },
     bn: {
       nav_install: "ইনস্টল", nav_preview: "প্রিভিউ", nav_catalogs: "ক্যাটালগ", nav_setup: "সেটআপ", nav_verify: "যাচাই",
@@ -455,10 +474,13 @@
 
   function setStatusPill(state, key) {
     const pill = $("portal-status");
+    if (!pill) return;
     pill.classList.remove("offline", "error");
     if (state !== "online") pill.classList.add(state);
-    $("portal-status-text").textContent = tr(key);
-    $("portal-status-text").dataset.i18n = key;
+    const label = $("portal-status-text");
+    if (!label) return;
+    label.textContent = tr(key);
+    label.dataset.i18n = key;
   }
 
   async function loadChannelRelease() {
@@ -505,8 +527,10 @@
           copy.onclick = () => copyText(artifact.sha256);
         }
       }
+      renderTimeline(entries, settings.channel);
       setStatusPill("online", "status_online");
     } catch (error) {
+      renderTimeline([]);
       setStatusPill(navigator.onLine ? "error" : "offline", navigator.onLine ? "status_error" : "status_offline");
     }
   }
@@ -538,7 +562,7 @@
     const channelLabel = settings.channel === "beta" ? tr("channel_beta") : tr("channel_stable");
     const screens = {
       dashboard: `
-        <div class="sim-title">IyanZign</div>
+        <div class="sim-title">${tr("sim_home_title")}</div>
         <div class="sim-card">
           <div class="sim-label">${tr("sim_installed")}</div>
           <div class="sim-value">3</div>
@@ -550,27 +574,39 @@
           <div class="sim-value">${channelLabel}</div>
           <div class="sim-meta">${tr("sim_next_renewal")}: 6d 21h</div>
         </div>`,
-      signer: `
-        <div class="sim-title">${tr("sim_signer")}</div>
+      discover: `
+        <div class="sim-title">${tr("sim_discover_title")}</div>
+        <div class="sim-card">
+          <div class="sim-label">${tr("sim_featured")}</div>
+          <div class="sim-value">${tr("sim_official")}</div>
+          <div class="sim-meta">${tr("sim_featured_body")}</div>
+        </div>
+        <div class="sim-card">
+          ${simRow(tr("sim_sources"), Number(Array.isArray(catalogs) ? catalogs.length : 0) + " " + tr("catalogs_apps"), tr("sim_get"))}
+          ${simRow(tr("sim_categories"), "16", tr("sim_search_sources"))}
+        </div>`,
+      containers: `
+        <div class="sim-title">${tr("sim_containers_title")}</div>
+        <div class="sim-card">
+          <div class="sim-label">${tr("sim_virtual")}</div>
+          <div class="sim-value">2</div>
+          ${simRow("IyanZign", tr("sim_isolated"), tr("sim_signed"))}
+          ${simRow("IyanZign Beta", tr("sim_isolated"), tr("sim_renew"))}
+        </div>
+        <div class="sim-card">
+          <div class="sim-meta">${tr("sim_containers_body")}</div>
+        </div>`,
+      certificates: `
+        <div class="sim-title">${tr("sim_certificates_title")}</div>
         <div class="sim-card">
           <div class="sim-label">${tr("sim_cert")}</div>
           <div class="sim-value">IyanZign Dev</div>
           <div class="sim-meta">${tr("sim_local")}</div>
         </div>
         <div class="sim-card">
-          ${simRow("Example.ipa", "42 MB", tr("sim_import"))}
-          ${simRow("Signed.ipa", "41 MB", tr("sim_sign_now"))}
-        </div>`,
-      sources: `
-        <div class="sim-title">${tr("sim_sources")}</div>
-        <div class="sim-card">
-          <div class="sim-label">${tr("sim_search_sources")}</div>
-          <div class="sim-value">84</div>
-        </div>
-        <div class="sim-card">
-          ${simRow("IyanZign Official", "6 " + tr("catalogs_apps"), tr("sim_get"))}
-          ${simRow("Community Catalog", "24 " + tr("catalogs_apps"), tr("sim_get"))}
-          ${simRow("Utilities Catalog", "12 " + tr("catalogs_apps"), tr("sim_get"))}
+          <div class="sim-label">${tr("sim_pass")}</div>
+          <div class="sim-value">${channelLabel}</div>
+          <div class="sim-meta">${tr("sim_pass_body")}</div>
         </div>`,
       settings: `
         <div class="sim-title">${tr("sim_settings")}</div>
@@ -616,6 +652,10 @@
   let catalogVisible = 24;
 
   function catalogCategory(source) {
+    if (source.category) {
+      const label = text(source.category);
+      return label.charAt(0).toUpperCase() + label.slice(1);
+    }
     const match = text(source.name).match(/(Community|Discovery|Applications|Utilities|Games|Media|Productivity|Developer|Social|News|Photo|Video|Music)/i);
     return match ? match[1] : "Catalog";
   }
@@ -1147,6 +1187,348 @@
   })();
 
   /* ------------------------------------------------------------------ *
+   * Search palette
+   * ------------------------------------------------------------------ */
+
+  const SECTIONS = [
+    ["top", "Overview", "nav_overview"],
+    ["install", "Install", "nav_install"],
+    ["preview", "Preview", "nav_preview"],
+    ["catalogs", "Sources & IPAs", "nav_catalogs"],
+    ["compatibility", "Compatibility", "nav_compat"],
+    ["changelog", "Changelog", "nav_changelog"],
+    ["security", "Security", "nav_security"],
+    ["faq", "FAQ", "nav_faq"],
+    ["verify", "Verify", "nav_verify"],
+  ];
+
+  let paletteResults = [];
+
+  function paletteCommands() {
+    const commands = [
+      { label: "Copy the on-device install command", kind: tr("palette_actions"), run: () => copyText($("ish-command").textContent) },
+      { label: "Copy the one-line installer", kind: tr("palette_actions"), run: () => copyText($("unix-oneline").textContent) },
+      { label: "Show the official source QR code", kind: tr("palette_actions"), run: () => openQr(SOURCE_URL, tr("qr_title")) },
+      { label: "Switch to OLED Dark", kind: tr("palette_actions"), run: () => { settings.theme = "dark"; saveSettings(); applyTheme(); } },
+      { label: "Switch to the Beta channel", kind: tr("palette_actions"), run: () => { settings.channel = "beta"; saveSettings(); applyChannelButtons(); loadChannelRelease(); } },
+    ];
+    return commands;
+  }
+
+  function paletteEntries(query) {
+    const needle = query.trim().toLowerCase();
+    const entries = [];
+    SECTIONS.forEach(([id, fallback, key]) => {
+      const label = tr(key) || fallback;
+      if (!needle || label.toLowerCase().includes(needle)) {
+        entries.push({ label, kind: tr("palette_sections"), href: `#${id}` });
+      }
+    });
+    paletteCommands().forEach((command) => {
+      if (!needle || command.label.toLowerCase().includes(needle)) {
+        entries.push({ label: command.label, kind: command.kind, run: command.run });
+      }
+    });
+    (Array.isArray(catalogs) ? catalogs : []).forEach((source) => {
+      const haystack = `${source.name} ${source.url}`.toLowerCase();
+      if (needle && haystack.includes(needle) && entries.length < 40) {
+        entries.push({ label: source.name, kind: tr("palette_catalogs"), href: `#catalogs` });
+      }
+    });
+    return entries.slice(0, 40);
+  }
+
+  function renderPalette(query) {
+    const list = $("palette-results");
+    paletteResults = paletteEntries(query);
+    if (!paletteResults.length) {
+      list.innerHTML = `<li class="palette-empty">${escapeHtml(tr("palette_empty"))}</li>`;
+      return;
+    }
+    list.innerHTML = paletteResults.map((entry, index) => {
+      const kind = `<span class="palette-kind">${escapeHtml(entry.kind)}</span>`;
+      return entry.href
+        ? `<li role="option" aria-selected="false"><a href="${escapeHtml(entry.href)}" data-palette-index="${index}">${escapeHtml(entry.label)}${kind}</a></li>`
+        : `<li role="option" aria-selected="false"><button type="button" data-palette-index="${index}">${escapeHtml(entry.label)}${kind}</button></li>`;
+    }).join("");
+  }
+
+  function runPaletteEntry(entry) {
+    if (!entry) return;
+    if (entry.href) {
+      window.location.hash = entry.href;
+    } else if (typeof entry.run === "function") {
+      entry.run();
+    }
+    $("search-palette").close();
+  }
+
+  function initPalette() {
+    const dialog = $("search-palette");
+    const input = $("palette-input");
+    if (!dialog || !input) return;
+    const open = () => {
+      if (!dialog.open) {
+        dialog.showModal();
+        input.value = "";
+        renderPalette("");
+        window.setTimeout(() => input.focus(), 30);
+      }
+    };
+    $("open-search").addEventListener("click", open);
+    $("palette-close").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    input.addEventListener("input", () => renderPalette(input.value));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        runPaletteEntry(paletteResults[0]);
+      }
+    });
+    $("palette-results").addEventListener("click", (event) => {
+      const target = event.target.closest("[data-palette-index]");
+      if (!target) return;
+      runPaletteEntry(paletteResults[Number(target.dataset.paletteIndex)]);
+    });
+    document.addEventListener("keydown", (event) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        open();
+      } else if (event.key === "/" && !typing) {
+        event.preventDefault();
+        open();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Installation hub: three tracks, seven-step wizard, Shortcuts recipes
+   * ------------------------------------------------------------------ */
+
+  const HUB_STORE = "iyanzign.portal.hub.v1";
+
+  const TRACKS = ["on-device", "direct", "companion"];
+  const STEPS = [
+    {
+      title: "Choose the track",
+      body: "Stay on this device. The on-device track needs no Mac and no Windows box, only a shell that can reach the loopback interface.",
+    },
+    {
+      title: "Install the shell",
+      body: "Install a terminal shell from the App Store, open it, and run `apk add -U -q curl` once so the download tool exists.",
+    },
+    {
+      title: "Enable Developer Mode",
+      body: "Open Settings › Privacy & Security › Developer Mode and turn it on. The device restarts once.",
+    },
+    {
+      title: "Run the installer",
+      body: "Paste the command above. The script downloads the signed package, verifies its SHA-256 digest, and stages it for installation.",
+    },
+    {
+      title: "Authorize the account",
+      body: "Enter the Apple ID the package will be signed with. The password goes to the account service and is never written by this site.",
+    },
+    {
+      title: "Trust the app",
+      body: "Open Settings › General › VPN & Device Management, select the developer profile, and tap Trust.",
+    },
+    {
+      title: "Done",
+      body: "IyanZign appears on the Home screen. Add the launcher shortcut below, and refresh from the app whenever the identity nears expiry.",
+    },
+  ];
+  const SHORTCUTS = {
+    launch: [
+      "Open Shortcuts and create a new shortcut named IyanZign.",
+      "Add the Open App action and select IyanZign.",
+      "Add it to the Home screen; the icon launches straight into the signed app.",
+    ],
+    refresh: [
+      "Add the IyanZign Refresh action, then choose All Applications.",
+      "Enable Ask Before Running only when you want a confirmation prompt.",
+      "Run it manually whenever the app reports an expiry warning.",
+    ],
+    daily: [
+      "Create a personal automation on the Time of Day trigger.",
+      "Set the time, enable Repeat Daily, and run immediately without asking.",
+      "Add Refresh All so every installed copy renews inside the seven-day window.",
+    ],
+    jit: [
+      "Add the IyanZign Open action and select Just-in-Time activation.",
+      "Keep the app open during the handoff; the tunnel stays up until the process exits.",
+      "Use a Home screen shortcut when a debugger or memory tool is required.",
+    ],
+  };
+
+  let hubTrack = "on-device";
+  let hubStep = 0;
+  let hubMode = "wizard";
+  let hubShortcut = "launch";
+
+  function loadHub() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(HUB_STORE) || "{}");
+      if (TRACKS.includes(stored.track)) hubTrack = stored.track;
+      if (["wizard", "command"].includes(stored.mode)) hubMode = stored.mode;
+      if (Number.isInteger(stored.step) && stored.step >= 0 && stored.step < STEPS.length) hubStep = stored.step;
+      if (Object.prototype.hasOwnProperty.call(SHORTCUTS, stored.shortcut)) hubShortcut = stored.shortcut;
+    } catch (error) {
+      /* A blocked storage area only costs persistence, not function. */
+    }
+  }
+
+  function saveHub() {
+    try {
+      localStorage.setItem(HUB_STORE, JSON.stringify({ track: hubTrack, mode: hubMode, step: hubStep, shortcut: hubShortcut }));
+    } catch (error) {
+      /* Ignore quota and privacy failures. */
+    }
+  }
+
+  function renderHub() {
+    $$("[data-track]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.track === hubTrack));
+    });
+    TRACKS.forEach((track) => {
+      const panel = $(`track-${track}`);
+      if (panel) panel.classList.toggle("active", track === hubTrack);
+    });
+    $$("[data-device-mode]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.deviceMode === hubMode));
+    });
+    const wizard = $("on-device-wizard");
+    const command = $("on-device-command");
+    if (wizard) wizard.classList.toggle("active", hubMode === "wizard");
+    if (command) command.classList.toggle("active", hubMode === "command");
+    $$("[data-step]").forEach((chip) => {
+      const index = Number(chip.dataset.step) - 1;
+      chip.dataset.state = index < hubStep ? "done" : index === hubStep ? "current" : "todo";
+    });
+    const body = $("on-device-step-body");
+    if (body) {
+      const step = STEPS[hubStep];
+      body.innerHTML = `<h4 class="step-title">Step ${hubStep + 1} of ${STEPS.length} — ${escapeHtml(step.title)}</h4><p>${escapeHtml(step.body)}</p>`;
+    }
+    const next = $("on-device-next");
+    const back = $("on-device-back");
+    if (next) next.textContent = hubStep === STEPS.length - 1 ? "Start over" : "Next step";
+    if (back) back.disabled = hubStep === 0;
+    $$("[data-shortcut]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.shortcut === hubShortcut));
+    });
+    const recipe = $("shortcut-body");
+    if (recipe) {
+      recipe.innerHTML = SHORTCUTS[hubShortcut].map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+    }
+  }
+
+  function initHub() {
+    loadHub();
+    $$("[data-track]").forEach((button) => {
+      button.addEventListener("click", () => {
+        hubTrack = button.dataset.track;
+        saveHub();
+        renderHub();
+      });
+    });
+    $$("[data-device-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        hubMode = button.dataset.deviceMode;
+        saveHub();
+        renderHub();
+      });
+    });
+    const next = $("on-device-next");
+    const back = $("on-device-back");
+    if (next) {
+      next.addEventListener("click", () => {
+        hubStep = hubStep === STEPS.length - 1 ? 0 : hubStep + 1;
+        saveHub();
+        renderHub();
+      });
+    }
+    if (back) {
+      back.addEventListener("click", () => {
+        hubStep = Math.max(0, hubStep - 1);
+        saveHub();
+        renderHub();
+      });
+    }
+    $$("[data-shortcut]").forEach((button) => {
+      button.addEventListener("click", () => {
+        hubShortcut = button.dataset.shortcut;
+        saveHub();
+        renderHub();
+      });
+    });
+    ["copy-ish:ish-command", "copy-oneline:unix-oneline", "copy-companion:companion-command"].forEach((pair) => {
+      const [buttonId, codeId] = pair.split(":");
+      const trigger = $(buttonId);
+      const code = $(codeId);
+      if (trigger && code) trigger.addEventListener("click", () => copyText(code.textContent));
+    });
+    const consent = $("direct-consent");
+    const install = $("direct-install");
+    if (consent && install) {
+      consent.addEventListener("change", () => {
+        if (consent.checked) {
+          install.removeAttribute("aria-disabled");
+          install.classList.remove("disabled");
+          install.href = "iyanzign://install";
+          toast(tr("toast_consent"));
+        } else {
+          install.setAttribute("aria-disabled", "true");
+          install.classList.add("disabled");
+          install.href = "#";
+        }
+      });
+    }
+    const handoff = $("companion-qr");
+    if (handoff) {
+      handoff.addEventListener("click", () => openQr(SOURCE_URL, tr("qr_title")));
+    }
+    renderHub();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Release timeline
+   * ------------------------------------------------------------------ */
+
+  function formatTimelineDate(value) {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return text(value);
+    return parsed.toLocaleDateString(document.documentElement.lang || "en", { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  function renderTimeline(releases, channel) {
+    const list = $("changelog-timeline");
+    if (!list) return;
+    const entries = Array.isArray(releases) ? releases : [];
+    const visible = channel === "stable"
+      ? entries.filter((release) => (release.channel || "stable") === "stable")
+      : entries.filter((release) => ["stable", "beta", "rc"].includes(release.channel || "stable"));
+    if (!visible.length) {
+      list.innerHTML = `<li><p>${escapeHtml(tr("changelog_empty"))}</p></li>`;
+      return;
+    }
+    list.innerHTML = visible.slice(0, 8).map((release) => {
+      const version = text(release.tag_name || release.version || release.name);
+      const label = text(release.channel || "stable");
+      const date = formatTimelineDate(release.published_at || release.created_at || release.date);
+      const summary = text(release.body || release.notes || "").split("\n").filter(Boolean).slice(0, 2).join(" ");
+      return `<li>
+        <h3>${escapeHtml(version)} <span class="status-pill">${escapeHtml(label)}</span></h3>
+        <time datetime="${escapeHtml(text(release.published_at || release.date))}">${escapeHtml(date)}</time>
+        ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
+      </li>`;
+    }).join("");
+  }
+
+  /* ------------------------------------------------------------------ *
    * Offline shell
    * ------------------------------------------------------------------ */
 
@@ -1173,6 +1555,8 @@
     initSettings();
     initSimulator();
     initCatalogs();
+    initHub();
+    initPalette();
     initWizard();
     initVerifier();
     initOffline();

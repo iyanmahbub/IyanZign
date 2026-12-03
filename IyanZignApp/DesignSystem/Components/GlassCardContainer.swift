@@ -22,17 +22,26 @@ struct GlassCardContainer<Content: View>: View {
 struct IZBorderedCard: ViewModifier {
     var padding: CGFloat = 18
 
+    @AppStorage("IZThemeChoice")
+    private var storedTheme = IZThemeChoice.system.rawValue
+
     func body(content: Content) -> some View {
+        let palette = IZDesign.palette(for: IZThemeChoice(rawValue: storedTheme) ?? .system)
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                IZDesign.cardFill,
-                in: RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
-            )
+            .background {
+                if palette.usesGlass {
+                    RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                } else {
+                    RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
+                        .fill(palette.cardFill)
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: IZDesign.cardCornerRadius, style: .continuous)
-                    .strokeBorder(IZDesign.cardStroke, lineWidth: 1)
+                    .strokeBorder(palette.cardStroke, lineWidth: 1)
             }
     }
 }

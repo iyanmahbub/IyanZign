@@ -3,8 +3,9 @@
 //  IyanZignUITests
 //
 //  Launch and tab smoke suite. It proves the application starts on the Home
-//  command center, that every default tab is reachable, that Settings opens from
-//  the toolbar, and that the tab bar can be customized.
+//  command center, that the five destinations are reachable in their fixed
+//  order, that Settings opens from the toolbar, and that search spans the
+//  whole catalog.
 //
 
 import XCTest
@@ -38,7 +39,8 @@ final class IZLaunchUITests: XCTestCase {
         let app = Self.launchApplication()
         let tabs = app.tabBars.buttons
         XCTAssertTrue(tabs["Home"].waitForExistence(timeout: 60), "the tab bar must exist")
-        for title in ["Discover", "Sources", "Library", "Certificates"] {
+        XCTAssertEqual(tabs.count, 5, "the bar must show exactly the five fixed destinations")
+        for title in ["Discover", "Home", "Library", "Certificates", "Settings"] {
             let button = tabs[title]
             XCTAssertTrue(button.exists, "the \(title) tab must exist")
             button.tap()
@@ -79,22 +81,29 @@ final class IZLaunchUITests: XCTestCase {
             app.navigationBars["Tabs"].waitForExistence(timeout: 20),
             "the customization screen must open"
         )
-        for title in ["Home", "Discover", "Sources", "Library", "Certificates"] {
+        for title in ["Discover", "Home", "Library", "Certificates", "Settings"] {
             XCTAssertTrue(app.staticTexts[title].exists, "\(title) must be listed")
         }
     }
 
     @MainActor
-    func testSourcesScreenOffersAnEntryPoint() {
+    func testSourcesOpenFromSettings() {
         let app = Self.launchApplication()
-        let sourcesTab = app.tabBars.buttons["Sources"]
-        XCTAssertTrue(sourcesTab.waitForExistence(timeout: 60), "the tab bar must exist")
-        sourcesTab.tap()
+        let settingsTab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 60), "the tab bar must exist")
+        settingsTab.tap()
+        let catalogRow = app.buttons["Catalog & sources"]
+        XCTAssertTrue(catalogRow.waitForExistence(timeout: 20), "settings must reach the catalog")
+        catalogRow.tap()
+        XCTAssertTrue(
+            app.navigationBars["Catalog & Sources"].waitForExistence(timeout: 20),
+            "the catalog screen must open"
+        )
         let addButton = app.buttons["Add source"]
         let addAction = app.buttons["Add a source"]
         XCTAssertTrue(
             addButton.waitForExistence(timeout: 20) || addAction.waitForExistence(timeout: 5),
-            "the empty catalog must offer a way to add a source"
+            "the catalog screen must offer a way to add a source"
         )
     }
 

@@ -27,7 +27,9 @@ struct WalletCertificateCardView: View {
     @State private var authenticationMessage: String?
     @State private var isImportingPackage = false
     @State private var exportedPackage: URL?
+    @State private var exportedArchive: URL?
     @State private var isExporting = false
+    @State private var isShowingExportWarning = false
 
     var body: some View {
         ScrollView {
@@ -49,6 +51,19 @@ struct WalletCertificateCardView: View {
             if credentials.certificate != nil {
                 await credentials.checkRevocation()
             }
+        }
+        .alert("Export signing archive?", isPresented: $isShowingExportWarning) {
+            Button("Cancel", role: .cancel) {}
+            Button("Export", role: .destructive) {
+                Task {
+                    exportedArchive = await credentials.exportCertificate()
+                }
+            }
+        } message: {
+            Text(
+                "The archive contains the private key. Share it only with a device you own; "
+                    + "the file remains encrypted with its original password."
+            )
         }
         .fileImporter(
             isPresented: $isImportingPackage,
@@ -101,7 +116,10 @@ struct WalletCertificateCardView: View {
                     credentials.certificate?.notAfter?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown"
                 )
             }
-            validityProgress
+            HStack(alignment: .center, spacing: 14) {
+                expiryRing
+                validityProgress
+            }
         }
         .padding(20)
         .background(
@@ -126,20 +144,56 @@ struct WalletCertificateCardView: View {
         let symbol: String
         switch state {
         case .good:
-            label = "OCSP Good"
+            label = "Valid"
             symbol = "checkmark.shield.fill"
         case .revoked:
             label = "Revoked"
             symbol = "xmark.shield.fill"
         case .unknown:
-            label = "Status Unknown"
+            label = "Unknown"
             symbol = "questionmark.shield"
+        case .unchecked:
+            label = "Unchecked"
+            symbol = "shield.lefthalf.filled"
         }
         return Label(label, systemImage: symbol)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.white.opacity(0.16), in: Capsule())
+            .accessibilityLabel("Certificate status: \(label)")
+    }
+
+    private var expiryRing: some View {
+        let start = credentials.certificate?.notBefore
+        let end = credentials.certificate?.notAfter
+        let fraction: Double
+        if let start, let end, end > start {
+            fraction = min(1, max(0, end.timeIntervalSinceNow / end.timeIntervalSince(start)))
+        } else {
+            fraction = 0
+        }
+        let days = credentials.certificate?.daysRemaining ?? 0
+        return ZStack {
+            Circle()
+                .stroke(.white.opacity(0.2), lineWidth: 6)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(
+                    days <= 7 ? Color.orange : Color.white,
+                    style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("\(max(0, days))")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                Text("days")
+                    .font(.system(size: 8))
+            }
+            .foregroundStyle(.white)
+        }
+        .frame(width: 58, height: 58)
+        .accessibilityLabel("\(max(0, days)) days until certificate expiry")
     }
 
     private func detailRow(_ title: String, _ value: String) -> some View {
@@ -221,6 +275,47 @@ struct WalletCertificateCardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+            Picker(
+                "Revocation policy",
+                selection: Binding(
+                    get: { credentials.revocationPolicy },
+                    set: { credentials.revocationPolicy = $0 }
+                )
+            ) {
+                ForEach(IZRevocationPolicy.allCases) {
+                    Text($0.title).tag($0)
+                }
+            }
+            if let status = credentials.revocationStatus {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(
+                        status.signatureVerified ? "Responder signature verified" : "Responder signature unverified",
+                        systemImage: status.signatureVerified ? "checkmark.seal" : "questionmark.diamond"
+                    )
+                    if let date = status.revocationDate {
+                        Text("Revoked \(date.formatted(date: .abbreviated, time: .shortened))")
+                    }
+                    if let reason = status.revocationReason {
+                        Text(reason)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            Button(role: .destructive) {
+                isShowingExportWarning = true
+            } label: {
+                Label("Export Encrypted .p12", systemImage: "lock.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            if let exportedArchive {
+                ShareLink(item: exportedArchive) {
+                    Label("Share Signing Archive", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
             Button {
                 isImportingPackage = true

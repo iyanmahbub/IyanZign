@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="Docs/assets/logo.svg" alt="IyanZign" width="84" height="84">
+<img src="Docs/assets/logo.svg" alt="IyanZign" width="96" height="96">
 
 # IyanZign
 
-**A precision-crafted native application for Apple platforms.**
+**Sign, clone, and run native iOS apps directly on your iPhone, iPad, and Mac — no computer, no limits, zero telemetry.**
 Built from first principles in Swift 6, engineered for longevity, released as free software.
 
 [![Version](https://img.shields.io/badge/version-1.0.0--beta.1-18181b?style=flat-square&labelColor=18181b)](./Config/VERSION)
@@ -14,7 +14,7 @@ Built from first principles in Swift 6, engineered for longevity, released as fr
 [![Pull Request](https://img.shields.io/github/actions/workflow/status/iyanmahbub/IyanZign/pull-request.yml?style=flat-square&label=build&labelColor=18181b&color=18181b)](https://github.com/iyanmahbub/IyanZign/actions/workflows/pull-request.yml)
 [![Documentation](https://img.shields.io/badge/docs-online-18181b?style=flat-square&labelColor=18181b)](https://iyanmahbub.github.io/IyanZign/)
 
-[Documentation](https://iyanmahbub.github.io/IyanZign/) · [Releases](https://github.com/iyanmahbub/IyanZign/releases) · [Installation](Docs/INSTALLATION.md) · [Architecture](Docs/ARCHITECTURE.md)
+[Web Portal](https://iyanmahbub.github.io/IyanZign/) · [Latest Release](https://github.com/iyanmahbub/IyanZign/releases) · [Installation](Docs/INSTALLATION.md) · [Architecture](Docs/ARCHITECTURE.md)
 
 </div>
 
@@ -26,18 +26,138 @@ IyanZign is a native application for iPhone, iPad, and Mac with a single codebas
 
 Every line is written in strict, idiomatic English; every commit follows the structured protocol; every release is validated twice before it reaches a user.
 
-## Development Roadmap
+<table>
+  <tr>
+    <td align="center" width="25%"><strong>No Computer</strong><br><sub>On-device signing, pairing, and background renewal.</sub></td>
+    <td align="center" width="25%"><strong>Virtual Containers</strong><br><sub>Isolated multiple instances, each with its own sandbox.</sub></td>
+    <td align="center" width="25%"><strong>Curated Catalogs</strong><br><sub>Deduplicated feeds behind one merged catalog.</sub></td>
+    <td align="center" width="25%"><strong>Zero Telemetry</strong><br><sub>Local keys, no tracking, verifiable builds.</sub></td>
+  </tr>
+</table>
 
-The roadmap is executed in order. Each step lands as a reviewable pull request with its own documentation and tests.
+## Features
 
-- [x] **1. Establish project governance, brand identity, and CI/CD automation pipelines** — standards, licensing, security policy, repository scripts, reusable build workflow, and the full set of automation pipelines.
-- [x] **2. Scaffold the Swift 6 application targets** — iOS, iPadOS, and macOS targets sharing one core, compiled in the Swift 6 language mode with strict concurrency checking.
-- [x] **3. Integrate the core engine modules** — native module layouts preserved intact, identifiers and branding sanitized into IyanZign, runtime paths verified.
-- [x] **4. Ship the signed release pipeline end to end** — archive, export, notarization, validation, checksums, generated notes, and independent verification.
-- [x] **5. Publish the documentation site and update feed** — installation guides, architecture references, and the in-app update feed.
-- [x] **6. Harden and release 1.0** — security review, accessibility audit, performance budgets, and the first stable release.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>On-Device Native Signer</h3>
+      <p>Builds Mach-O CodeDirectory hashes, CMS signatures, and entitlements in Swift 6, with live OCSP checks and SHA-256 package verification.</p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Isolated Virtual Containers</h3>
+      <p>Runs multiple instances of an application side by side, each with its own bundle identity, defaults suite, container, and keychain group.</p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Command Center &amp; Studio</h3>
+      <p>An expiry countdown with one-tap renewal, a central import orb, the pre-flight modifier, package inspection, and batch tweak injection.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>Curated Sources &amp; Global Search</h3>
+      <p>Merged feeds, Bundle-ID deduplication with source and version switching, QR and clipboard intake, and one search over every surface.</p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Account Vault &amp; Wireless Bridge</h3>
+      <p>Biometric protection over stored accounts, provisioning failover, a loopback tunnel and local install server, just-in-time activation, and local network intake.</p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Settings &amp; System Extensions</h3>
+      <p>Domain settings, OLED and Liquid Glass appearances, English and Bangla with right-to-left support, widgets, Live Activities, intents, and the share sheet.</p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>View All Feature Categories (In-Detail)</strong></summary>
+
+### 1. Native On-Device Signing Engine (Swift 6)
+- Mach-O reading and rewriting for thin and universal images, including `arm64e`, with load-command growth inside existing header padding.
+- CodeDirectory construction with page hashes, special slots, entitlements, DER entitlements, requirements, and CMS detached signatures from the platform keychain.
+- `CodeResources` seals, nested ordering from the deepest dylib outward, stale-signature removal, and profile validation before any binary is touched.
+- Signed Apple OCSP checks that report `Valid`, `Revoked`, `Unknown`, and `Unchecked`, with warn, block, and allow policies.
+
+### 2. Isolated Virtual Containers &amp; App Cloning
+- One runtime actor installs a package into its own directory, rewrites the bundle identity and URL schemes, and creates a matching data container.
+- Each installation receives its own defaults suite, keychain access group, and environment, so two copies never read or write the same data.
+- Clone, rename, expose, and remove operations, with a file browser, a resource HUD, and a picture-in-picture overlay for the running copy.
+
+### 3. Unified Home Command Center &amp; First-Run Onboarding
+- Expiry ribbon for applications inside their last two days, with a single renewal action across the whole library.
+- Central import orb, direct-link bar, pending-signing tray, update card, and recently updated row.
+- A first-run pass that explains the certificate, the runtime, and the source list before the first install.
+
+### 4. Fixed Five-Destination Shell &amp; Library Manager
+- `Discover`, `Home`, `Library`, `Certificates`, and `Settings` keep one order on iPhone, iPad, and Mac, with a three-column split view and keyboard shortcuts on the Mac.
+- The library separates signed, downloaded, and imported packages, and shows expiry, minimum operating system, downgrade warnings, and staged progress.
+- An activity ledger records every outcome, and cleanup removes orphaned containers without touching a live installation.
+
+### 5. Resilient Downloads &amp; Direct-Link Resolution
+- Background transfers survive a lock screen, a network handover, and a force-quit, and resume from stored resume data when the server honors byte ranges.
+- SHA-256 verification runs before a package reaches the signer, and the report states whether the digest matched a published value.
+- The resolver recognises package links, feed links, and identity links, and every accepted link has an equivalent QR code.
+
+### 6. Store-Grade Discover &amp; Version Intelligence
+- Featured carousel, section ordering, category counts, a news feed, and a recently updated shelf.
+- One detail screen per application with a zoomable screenshot gallery, release notes, size, build number, and the sources that carry it.
+- Source switching and version switching live beside the install control, so a user can choose an older build without leaving the screen.
+
+### 7. Merged Sources &amp; Unified Global Search
+- Source intake by address, clipboard, QR code, and document import, with health badges, cached snapshots, and per-source retry.
+- Duplicate applications collapse by Bundle ID while keeping every source, every release, and every screenshot.
+- A floating search capsule covers catalog applications, library copies by display name and Bundle ID, sources, and signing certificates, with filter pills for each family.
+
+### 8. Pre-Flight Studio, Package X-Ray &amp; Tweak Vault
+- Pre-flight editing of display name, Bundle ID, version, build number, icon artwork, design compatibility, and document sharing, with a live preview.
+- Package inspection of property lists, entitlements, frameworks, architectures, encryption flags, and hashes, and stripping options for unused resources.
+- Tweak attachment with dependency handling, weak-load injection for optional libraries, and saved presets for repeatable jobs.
+
+### 9. Account Vault &amp; Wireless Device Bridge
+- Up to five Apple ID slots with biometric protection, session recovery, and two-factor continuation.
+- Provisioning with SRP-6a authentication, isolated per-server machine identity state, matching request headers, endpoint benchmarking, and failover.
+- Developer certificate and profile issuance, App ID quota recycling, and profile generation for the requested device.
+
+### 10. Binary Codec, ASN.1, DER &amp; Lockdown Engine
+- Bounds-checked big-endian and little-endian readers and writers behind one API.
+- DER parsing and encoding for certificates, CMS structures, OCSP requests, and provisioning profiles.
+- Pairing records, the multiplexed device connection, lockdown sessions, the file service, and the installation proxy.
+
+### 11. Background Auto-Renewal &amp; Smart Automation
+- Renewal schedules from hourly to daily, with Wi-Fi-only and night-window rules that the scheduler honors.
+- Skip and hold actions, a per-application and per-source update toggle, an Update All pass, and a recent-updates history.
+- Renewal self-healing that repairs an expired local certificate before it reaches the device.
+
+### 12. Local Network Intake &amp; Encrypted Backup
+- A local HTTP endpoint and a WebDAV drop for packages arriving from another device on the same network.
+- AES-GCM sealed `.izbackup` archives that carry certificates, credentials, feeds, and application containers.
+- Restores validate the header, the salt, and the password before anything is written.
+
+### 13. Domain Settings &amp; In-App Developer Tools
+- Appearance, updates, signing, security, sources, notifications, connectivity, backup, diagnostics, and about, each with its own screen.
+- Certificate pinning preference, signing presets, a guided server setup, log export, and self-update.
+- Storage preflight before every write, cache cleanup, and a redacted support bundle that never carries a private key or a password.
+
+### 14. Design System, Haptics &amp; Bilingual Accessibility
+- Light, Dark, OLED, Tinted, and Liquid Glass appearances over one token set.
+- Dynamic Type across every screen, VoiceOver labels on every control, and right-to-left layouts for Arabic and other right-to-left languages.
+- English and Bangla copy, monospaced digits for every count, version, and digest, and concise state labels instead of a spinner without context.
+
+### 15. System Extensions &amp; Platform Integration
+- Widgets, Live Activities, App Intents, a packet tunnel provider, and a share extension that accepts files and web links.
+- Shortcuts actions for refresh, import, and renewal, and device-link and local install entry points.
+- A background transfer session shared by downloads and update checks.
+
+### 16. Web Portal &amp; Five-Stage Release Pipeline
+- A first-party portal with an installation hub, a source explorer, a local package verifier, and offline support.
+- Dev, Nightly, Beta, Release Candidate, and Stable channels, with build-once promotion of the exact published package.
+- Multi-appearance adaptive icons, SHA-256 checksums, SBOMs, and provenance attestations attached to every release.
+
+</details>
 
 ## Project Layout
+
+<details>
+<summary><strong>View Full Project Layout</strong></summary>
 
 ```
 IyanZign/
@@ -112,6 +232,8 @@ IyanZign/
     └── workflows/            # Build, release train, portal, and maintenance
 ```
 
+</details>
+
 ## Building from Source
 
 ### Prerequisites
@@ -148,7 +270,10 @@ make help       # lists every target
 | `make export EXPORT_OPTIONS=path/to/ExportOptions.plist` | Export the archive into an installable package     |
 | `make validate`                                     | Validate exported packages against repository policy    |
 | `make notes`                                        | Generate release notes from conventional commits        |
-| `make feeds`                                        | Regenerate `Docs/feeds/releases.json` and `Docs/feeds/appcast.xml`   |
+| `make feeds`                                        | Regenerate the portal release, catalog, and appcast feeds |
+| `make icons`                                        | Render the adaptive icon family and the PWA icons        |
+| `make release-beta` / `release-rc` / `release-stable` | Promote the release train to the next channel          |
+| `make rollback TARGET_VERSION=vX.Y.Z`               | Restore a published version as the active release        |
 | `make governance`                                   | Verify version, changelog, hooks, and history hygiene    |
 | `make clean`                                        | Remove every build product                               |
 

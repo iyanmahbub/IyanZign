@@ -34,8 +34,30 @@ readonly DEFAULT_REPOSITORY="__REPOSITORY__"
 readonly DEFAULT_VERSION="__VERSION__"
 readonly API_ROOT="https://api.github.com"
 
-REPOSITORY="${IYANZIGN_REPOSITORY:-$DEFAULT_REPOSITORY}"
-VERSION="${IYANZIGN_VERSION:-$DEFAULT_VERSION}"
+# The defaults are resolved lazily: a release build substitutes the two
+# placeholders above, while an unrendered checkout falls back to the origin
+# remote and Config/VERSION at run time.
+repository_default() {
+  case "$DEFAULT_REPOSITORY" in
+    __*__)
+      git remote get-url origin 2>/dev/null |
+        sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##' || true
+      ;;
+    *) printf '%s' "$DEFAULT_REPOSITORY" ;;
+  esac
+}
+
+version_default() {
+  case "$DEFAULT_VERSION" in
+    __*__)
+      sed -n '1p' Config/VERSION 2>/dev/null || true
+      ;;
+    *) printf '%s' "$DEFAULT_VERSION" ;;
+  esac
+}
+
+REPOSITORY="${IYANZIGN_REPOSITORY:-$(repository_default)}"
+VERSION="${IYANZIGN_VERSION:-$(version_default)}"
 DESTINATION="${IYANZIGN_DESTINATION:-}"
 TARGET_DEVICE="${IYANZIGN_DEVICE:-}"
 ASSUME_YES="${IYANZIGN_ASSUME_YES:-0}"

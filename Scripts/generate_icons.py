@@ -384,13 +384,16 @@ def render_master(artwork: MasterArtwork, variant: Optional[str]) -> bytearray:
             return gradient_at(paint, (x / artwork.view_size + y / artwork.view_size) / 2.0)
         return paint  # type: ignore[return-value]
 
+    sample_count = float(SUPERSAMPLE * SUPERSAMPLE)
+    sample_offsets = [(index + 0.5) / SUPERSAMPLE for index in range(SUPERSAMPLE)]
+
     for row in range(size):
         for column in range(size):
-            accum = [0.0, 0.0, 0.0, 0.0]
-            for sample_y in range(SUPERSAMPLE):
-                for sample_x in range(SUPERSAMPLE):
-                    px = (column + (sample_x + 0.5) / SUPERSAMPLE) * scale
-                    py = (row + (sample_y + 0.5) / SUPERSAMPLE) * scale
+            accum = [0, 0, 0, 0]
+            for sample_y in sample_offsets:
+                py = (row + sample_y) * scale
+                for sample_x in sample_offsets:
+                    px = (column + sample_x) * scale
                     color: RGBA = canvas
                     outer_distance = rounded_rect_distance(px, py, outer_box, outer_radius)  # type: ignore[arg-type]
                     if outer_distance <= 0:
@@ -411,11 +414,15 @@ def render_master(artwork: MasterArtwork, variant: Optional[str]) -> bytearray:
                         for center, radius, paint in circle_paints:
                             if (px - center[0]) ** 2 + (py - center[1]) ** 2 <= radius * radius:
                                 color = blend(color, paint_at(paint, px, py))
-                    for channel in range(4):
-                        accum[channel] += color[channel]
+                    accum[0] += color[0]
+                    accum[1] += color[1]
+                    accum[2] += color[2]
+                    accum[3] += color[3]
             offset = (row * size + column) * 4
-            for channel in range(4):
-                pixels[offset + channel] = clamp(accum[channel] / sample_count)
+            pixels[offset] = clamp(accum[0] / sample_count)
+            pixels[offset + 1] = clamp(accum[1] / sample_count)
+            pixels[offset + 2] = clamp(accum[2] / sample_count)
+            pixels[offset + 3] = clamp(accum[3] / sample_count)
     return pixels
 
 

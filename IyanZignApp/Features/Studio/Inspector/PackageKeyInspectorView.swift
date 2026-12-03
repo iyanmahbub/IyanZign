@@ -20,7 +20,10 @@ private struct IZPackageXRayReport: Sendable {
     let sha256: String
     let cdHash: String
     let isEncrypted: Bool
-    let slices: Int
+    let isSigned: Bool
+    let architectures: [String]
+    let frameworks: [String]
+    let extensions: [String]
     let infoPlist: String
     let entitlements: String
 }
@@ -43,7 +46,9 @@ private actor IZPackageXRay {
         let slices = try IZMachO.slices(in: executable)
         var codeDirectory = Data()
         var encrypted = false
+        var architectures: [String] = []
         for slice in slices {
+            architectures.append(Self.architectureName(slice))
             guard slice.offset + slice.length <= executable.count else {
                 continue
             }
@@ -75,7 +80,10 @@ private actor IZPackageXRay {
             sha256: digest,
             cdHash: cdHash,
             isEncrypted: encrypted,
-            slices: slices.count,
+            isSigned: !codeDirectory.isEmpty,
+            architectures: architectures,
+            frameworks: Self.frameworks(in: bundle),
+            extensions: Self.extensions(in: bundle),
             infoPlist: info,
             entitlements: entitlements
         )
@@ -126,6 +134,51 @@ private actor IZPackageXRay {
             return superBlob.subdata(in: offset..<(offset + length))
         }
         return nil
+    }
+
+    private static func architectureName(_ slice: IZMachOSlice) -> String {
+        let capability = slice.cpuSubtype & 0xFF00_0000
+        let subtype = slice.cpuSubtype & 0x00FF_FFFF
+        switch slice.cpuType {
+        case 0x0100_000C:
+            return subtype == 2 || capability == 0x8000_0000 ? "arm64e" : "arm64"
+        case 0x0200_000C:
+            return "arm64_32"
+        case 0x0100_0007:
+            return "x86_64"
+        case 12:
+            return subtype == 9 ? "armv7s" : "armv7"
+        case 0x8000_000C:
+            return "armv8"
+        default:
+            return String(format: "cpu 0x%08x", slice.cpuType)
+        }
+    }
+
+    private static func frameworks(in bundle: URL) -> [String] {
+        let manager = FileManager.default
+        let frameworks = bundle.appendingPathComponent("Frameworks", isDirectory: true)
+        let entries = (try? manager.contentsOfDirectory(at: frameworks, includingPropertiesForKeys: nil)) ?? []
+        return entries.map(\.lastPathComponent).sorted()
+    }
+
+    private static func extensions(in bundle: URL) -> [String] {
+        let manager = FileManager.default
+        let plugins = bundle.appendingPathComponent("PlugIns", isDirectory: true)
+        let entries = (try? manager.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)) ?? []
+        return entries.compactMap { url in
+            let info = url.appendingPathComponent("Info.plist")
+            guard let data = try? Data(contentsOf: info),
+                  let fields = try? PropertyListSerialization.propertyList(
+                      from: data,
+                      format: nil
+                  ) as? [String: Any],
+                  let identifier = fields["CFBundleIdentifier"] as? String else {
+                return url.lastPathComponent
+            }
+            return "\(url.lastPathComponent) · \(identifier)"
+        }
+        .sorted()
     }
 
     private static func hasEncryption(_ slice: Data) -> Bool {
@@ -231,8 +284,15 @@ struct PackageXRayInspectorView: View {
             LabeledContent("Bundle", value: report.facts.bundleIdentifier)
             LabeledContent("Version", value: "\(report.facts.version) (\(report.facts.buildNumber))")
             LabeledContent("Minimum OS", value: report.facts.minimumOSVersion)
-            LabeledContent("Slices", value: "\(report.slices)")
+            LabeledContent("Architectures", value: report.architectures.joined(separator: ", "))
+            LabeledContent("Signature", value: report.isSigned ? "Signed" : "Unsigned")
             LabeledContent("FairPlay", value: report.isEncrypted ? "Encrypted" : "Not encrypted")
+            if !report.frameworks.isEmpty {
+                LabeledContent("Frameworks", value: report.frameworks.joined(separator: ", "))
+            }
+            if !report.extensions.isEmpty {
+                LabeledContent("Extensions", value: report.extensions.joined(separator: ", "))
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text("SHA-256")
                     .font(.caption)

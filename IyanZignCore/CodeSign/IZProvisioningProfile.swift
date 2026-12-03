@@ -51,6 +51,22 @@ public struct IZProvisioningProfile: Sendable, Equatable {
         return date < expirationDate
     }
 
+    /// Whole days left before expiry, negative once expired.
+    public var daysRemaining: Int? {
+        guard let expirationDate else {
+            return nil
+        }
+        return Calendar.current.dateComponents([.day], from: Date(), to: expirationDate).day
+    }
+
+    /// Whether the profile expires within a week.
+    public var expiresSoon: Bool {
+        guard let daysRemaining else {
+            return false
+        }
+        return daysRemaining >= 0 && daysRemaining <= 7
+    }
+
     /// Whether the profile lists `udid`, or authorizes every device.
     public func includes(device udid: String) -> Bool {
         provisionedDevices.isEmpty || provisionedDevices.contains(udid)

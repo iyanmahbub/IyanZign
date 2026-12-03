@@ -22,8 +22,8 @@ public enum IZRoute: String, Sendable, Hashable, CaseIterable, Identifiable {
     case backup
     case settings
 
-    /// Destinations the user can place in the tab bar, in their default order.
-    public static let tabs: [IZRoute] = [.home, .discover, .sources, .library, .certificates]
+    /// The five destinations, in the fixed order presented on every device.
+    public static let tabs: [IZRoute] = [.discover, .home, .library, .certificates, .settings]
 
     /// Whether the tab bar may host this destination.
     public var isTab: Bool {

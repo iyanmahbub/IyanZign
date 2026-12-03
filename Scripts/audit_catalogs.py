@@ -10,6 +10,7 @@ Usage:
     python3 Scripts/audit_catalogs.py            # report only
     python3 Scripts/audit_catalogs.py --write    # apply repairs
     python3 Scripts/audit_catalogs.py --check    # exit 1 when repairs are needed
+    python3 Scripts/audit_catalogs.py --curated  # rebuild the shipped factory list
 
 Exit codes:
     0  the list is clean (or was repaired with --write)
@@ -22,13 +23,53 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 DEFAULT_PATH = Path("Resources/default-sources.json")
+
+# Catalog feeds the factory source list ships with. The first entry is the
+# feed this project publishes; the rest are first-party mirrors a user can add
+# from Settings, and every one of them is audited for duplicates, placeholders,
+# and addresses that cannot answer a feed request. Owners are resolved from the
+# origin remote at run time, never written down.
+CURATED_PATHS = [
+    ("IyanZign Official Catalog", "feeds/apps.json"),
+    ("IyanZign Nightly Catalog", "feeds/apps-nightly.json"),
+    ("IyanZign Catalog Index", "feeds/catalogs.json"),
+]
+
+
+def default_site() -> str:
+    """Resolve the public site root for the repository that owns this checkout."""
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "").strip()
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not owner and repository:
+        owner = repository.split("/", 1)[0]
+    if not owner:
+        try:
+            remote = subprocess.run(
+                ["git", "remote", "get-url", "origin"],
+                check=False, capture_output=True, text=True,
+            ).stdout.strip()
+        except OSError:
+            remote = ""
+        match = re.search(r"github\.com[:/]([^/:]+)/", remote)
+        owner = match.group(1) if match else ""
+    if not owner:
+        raise SystemExit("error: cannot resolve the repository owner; set GITHUB_REPOSITORY_OWNER")
+    return f"https://{owner.lower()}.github.io/IyanZign"
+
+
+def curated_sources() -> List[Tuple[str, str]]:
+    """Pair each shipped catalog name with its absolute address."""
+    site = default_site()
+    return [(name, f"{site}/{path}") for name, path in CURATED_PATHS]
 
 
 def canonicalize_url(value: str) -> str:
@@ -124,6 +165,25 @@ def audit(payload: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str], boo
     return cleaned, findings, changed
 
 
+def curated_payload() -> Dict[str, Any]:
+    """Build the shipped catalog list from ``CURATED_SOURCES``."""
+    sources = [
+        {
+            "id": f"iyanzign-catalog-{index:03d}",
+            "name": name,
+            "url": url,
+            "verified": True,
+            "applicationCount": None,
+        }
+        for index, (name, url) in enumerate(curated_sources(), start=1)
+    ]
+    return {
+        "version": 1,
+        "generatedAt": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "sources": sources,
+    }
+
+
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="audit_catalogs.py",
@@ -132,11 +192,20 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("path", nargs="?", type=Path, default=DEFAULT_PATH, help=f"Source list (default: {DEFAULT_PATH})")
     parser.add_argument("--write", action="store_true", help="Apply repairs and write the file")
     parser.add_argument("--check", action="store_true", help="Exit 1 when repairs are needed")
+    parser.add_argument("--curated", action="store_true", help="Rewrite the list from the shipped curated endpoints")
     return parser.parse_args(argv)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv if argv is not None else sys.argv[1:])
+    if args.curated:
+        payload = curated_payload()
+        args.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = args.path.with_name(args.path.name + ".tmp")
+        temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(temporary, args.path)
+        print(f"wrote {len(payload['sources'])} curated endpoint(s) to {args.path}")
+        return 0
     try:
         payload = json.loads(args.path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -165,8 +234,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload["generatedAt"] = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
         temporary = args.path.with_name(args.path.name + ".tmp")
         temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        import os
-
         os.replace(temporary, args.path)
         print(f"repaired {args.path}")
     elif args.write:

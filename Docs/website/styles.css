@@ -1,0 +1,123 @@
+/* IyanZign portal: incremental stylesheet.
+ *
+ * The page is served as one document with an inline critical sheet so a first
+ * visit paints before any network round trip completes. This file is the
+ * override layer: shared primitive classes, print rules, reduced-motion and
+ * high-contrast fallbacks, and small utilities that the markup and scripts
+ * rely on. It is cached by the service worker next to the other shell assets.
+ */
+
+:root {
+  --iz-focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 42%, transparent);
+  --iz-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Keyboard focus stays visible on every interactive surface. */
+:where(a, button, summary, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--iz-focus-ring);
+  border-radius: 10px;
+}
+
+/* Utility surface used by generated command blocks and digest output. */
+.mono,
+code,
+pre,
+kbd {
+  font-family: var(--iz-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+.step-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 620;
+}
+
+/* The channel chips inside the release timeline sit beside a heading. */
+.timeline h3 .status-pill {
+  display: inline-flex;
+  margin-inline-start: 8px;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+/* Long digests and command strings must wrap instead of stretching the page. */
+.command code,
+.verify-result,
+#release-checksum {
+  overflow-wrap: anywhere;
+}
+
+/* Print: the installation hub and the verifier are the useful pages. */
+@media print {
+  .nav-wrap,
+  .drawer,
+  #settings-backdrop,
+  .toast,
+  .qr-dialog,
+  .simulator-grid,
+  #catalogs,
+  #setup,
+  #signer,
+  #device,
+  #repository {
+    display: none !important;
+  }
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+  .card,
+  .timeline li {
+    break-inside: avoid;
+    border-color: #cccccc;
+    box-shadow: none;
+  }
+}
+
+/* Respect a reduced-motion preference across every transition and animation. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A forced-colors environment keeps borders and focus visible. */
+@media (forced-colors: active) {
+  .button,
+  .track-button,
+  .segmented button,
+  .wizard-step,
+  .card,
+  .consent-row input {
+    border: 1px solid CanvasText;
+  }
+  .track-button[aria-pressed="true"],
+  .wizard-step[data-state="current"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

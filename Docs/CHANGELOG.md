@@ -5,9 +5,12 @@ All notable changes to **IyanZign** will be documented in this file.
 ## [Unreleased]
 
 ## [1.0.0-beta.1] - 2026-12-02
-- Added the complete release train: Dev, Nightly, Beta, Release Candidate, and Stable channels with build-once promotion, rollback targets, versioned unsigned fallback packages, universal macOS disk images, checksums, SBOM, and provenance.
 - Added the generated icon family: Light, Dark, Tinted monochrome, Clear, and the full macOS set, plus the portal PWA icons.
-- Added the interactive release portal with a four-screen simulator, persistent appearance/channel/language settings, searchable 84-catalog explorer, setup wizard, deep-link QR codes, local SHA-256 verifier, offline shell, and localized right-to-left layout.
+- Added a five-stage release train with build-once promotion of the exact signed package, rollback to any prior tag, workflow-dispatch dry runs, and a native macOS build beside every iOS build.
+- Added the curated catalog audit: the shipped source list is rebuilt from a reviewed endpoint set, de-duplicated by normalized URL, and validated before it reaches the portal.
+- Added the on-device installer and its shell profile hook, which verify a package digest before staging it for the importer, and the short-lived binary fallback in both bootstrappers.
+- Marked the alpha, nightly, and dev channels as internal: the app exposes Stable and Beta only, and the portal mirrors that split in its settings drawer.
+- Added the interactive release portal with a live release strip, a three-track installation hub (a seven-step on-device wizard, a one-command Shortcuts path, a terms-gated direct install, and a companion handoff), a four-appearance iPhone simulator, persistent appearance/channel/language settings, a category-filtered catalog explorer, deep-link QR codes, a local SHA-256 verifier, an offline shell, and six localized layouts including right-to-left.
 - Added release-channel selection, automatic renewal scheduling, update discovery, and CryptoKit package verification under Settings.
 - Added the What’s New sheet and the Legal & Privacy sheet with GNU GPL-3.0 terms, zero telemetry, and allowlisted support-bundle ZIP export.
 - Added the Home command center with an expiring-certificate ribbon, a unified import orb, a floating search pill, one-tap install, and an onboarding pass.
@@ -18,7 +21,7 @@ All notable changes to **IyanZign** will be documented in this file.
 - Added virtual container management with isolated duplication, a file browser, signing presets, a resource HUD, and a floating picture-in-picture dock.
 - Added the account vault and wallet certificate cards, the tunnel console with just-in-time activation, and per-application update detection.
 - Extended the extensions: the widget reports the library, link, and inbox state; the intents report the inbox; the share sheet accepts web links as well as files.
-- Made the tab bar five customizable destinations — Discover, Sources, Library, Certificates, and Settings — with persisted order, per-tab visibility, and a floor of two tabs.
+- Fixed the shell at five destinations — Discover, Home, Library, Certificates, and Settings — in one stable order on iPhone, iPad, and Mac, with keyboard shortcuts on the Mac and no per-tab customization to drift between releases.
 - Added the Certificates pass: import a PKCS #12 archive or a provisioning profile, read the facts with the engine, and keep the material in the keychain.
 - Added the Zero-Origin-Hint preflight check, which rejects links to another repository, instructions to fetch one, and tool attribution.
 - Restructured the repository into a monorepo: `IyanZignApp` for the application, `IyanZignCore` for the engine (`MachO`, `CodeSign`, `SandboxRuntime`, `DeviceLink`, `Backup`, `Support`), `IyanZignShared` for the App Group contract, and `Extensions` for one directory per extension. Tests live under `IyanZignTests/CoreTests`, `IyanZignTests/AppTests`, and `IyanZignTests/UITests`; configuration lives under `Config/`, and the portal and feeds live under `Docs/website` and `Docs/feeds`.

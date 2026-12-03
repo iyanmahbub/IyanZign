@@ -28,7 +28,7 @@ struct CatalogSourcesSettingsView: View {
                     Label("Manage sources", systemImage: "square.stack.3d.down.right")
                 }
             } footer: {
-                Text("The curated index ships 84 HTTPS endpoints. Added sources stay on this device.")
+                Text("The curated index ships with audited HTTPS endpoints. Added sources stay on this device.")
             }
         }
         .formStyle(.grouped)

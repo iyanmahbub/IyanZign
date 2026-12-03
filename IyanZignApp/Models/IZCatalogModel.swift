@@ -24,13 +24,23 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
     let addedAt: Date
     /// Whether the source stays in the list but is omitted from refreshes.
     var isHidden: Bool
+    /// Whether the source is pinned above the other sources.
+    var isFavorite: Bool
 
-    init(id: UUID = UUID(), url: URL, name: String, addedAt: Date = Date(), isHidden: Bool = false) {
+    init(
+        id: UUID = UUID(),
+        url: URL,
+        name: String,
+        addedAt: Date = Date(),
+        isHidden: Bool = false,
+        isFavorite: Bool = false
+    ) {
         self.id = id
         self.url = url
         self.name = name
         self.addedAt = addedAt
         self.isHidden = isHidden
+        self.isFavorite = isFavorite
     }
 
     init(from decoder: Decoder) throws {
@@ -40,6 +50,7 @@ struct IZSavedSource: Codable, Sendable, Identifiable, Equatable {
         name = try container.decode(String.self, forKey: .name)
         addedAt = try container.decode(Date.self, forKey: .addedAt)
         isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
     }
 }
 
@@ -91,6 +102,9 @@ final class IZCatalogModel {
 
     private let service: RepositoryFeedService
     private let defaults: UserDefaults
+    private let snapshots: CatalogSnapshotStore
+    /// Last persisted snapshot for each source, used while offline.
+    private(set) var offlineSnapshots: [String: IZCatalogSnapshot] = [:]
 
     private static let storageKey = "IZSavedSources"
 
@@ -98,6 +112,8 @@ final class IZCatalogModel {
         self.defaults = defaults
         self.service = RepositoryFeedService()
         self.sources = Self.decodeSources(defaults.data(forKey: Self.storageKey))
+        self.snapshots = CatalogSnapshotStore()
+        self.offlineSnapshots = snapshots.loadAll(for: sources)
     }
 
     /// Act on a deep link or a document the system handed to the application.
@@ -200,6 +216,53 @@ final class IZCatalogModel {
         persist()
     }
 
+    /// Pin a source to the top of source shelves and the source list.
+    func setFavorite(_ favorite: Bool, for source: IZSavedSource) {
+        guard let index = sources.firstIndex(where: { $0.id == source.id }) else {
+            return
+        }
+        sources[index].isFavorite = favorite
+        persist()
+    }
+
+    /// Sources ordered by pin first, then by the user's insertion order.
+    var prioritizedSources: [IZSavedSource] {
+        sources.sorted { left, right in
+            if left.isFavorite != right.isFavorite {
+                return left.isFavorite
+            }
+            return left.addedAt < right.addedAt
+        }
+    }
+
+    /// Retry one source and rebuild the merged catalog.
+    func retry(_ source: IZSavedSource) async {
+        let load = await service.load(source.url, maximumAge: 0)
+        if let feed = load.feed {
+            try? snapshots.save(feed: feed, feedURL: source.url)
+            offlineSnapshots[source.url.absoluteString] = IZCatalogSnapshot(feed: feed, storedAt: Date())
+            sourceHealth[source.url.absoluteString] = IZSourceHealth(
+                state: .healthy,
+                detail: "\(feed.apps.count) applications",
+                checkedAt: Date()
+            )
+        } else {
+            sourceHealth[source.url.absoluteString] = IZSourceHealth(
+                state: .unreachable,
+                detail: load.failure ?? "No feed",
+                checkedAt: Date()
+            )
+        }
+        await refresh()
+    }
+
+    /// Entries one source contributed to the merged catalog.
+    func entries(from source: IZSavedSource) -> [IZCatalogEntry] {
+        catalog.entries.filter { entry in
+            entry.sources.contains { $0.id == source.url.absoluteString }
+        }
+    }
+
     /// Last health observation for `source`.
     func health(for source: IZSavedSource) -> IZSourceHealth {
         sourceHealth[source.url.absoluteString]
@@ -243,14 +306,25 @@ final class IZCatalogModel {
         }
         let loads = await service.loads(for: active.map(\.url))
         let now = Date()
+        var feeds: [IZSourceFeed] = []
         for load in loads {
             let key = load.url.absoluteString
             if let feed = load.feed {
+                try? snapshots.save(feed: feed, feedURL: load.url, storedAt: now)
+                offlineSnapshots[key] = IZCatalogSnapshot(feed: feed, storedAt: now)
                 sourceHealth[key] = IZSourceHealth(
                     state: .healthy,
                     detail: "\(feed.apps.count) applications",
                     checkedAt: now
                 )
+                feeds.append(feed)
+            } else if let snapshot = offlineSnapshots[key] {
+                sourceHealth[key] = IZSourceHealth(
+                    state: .unreachable,
+                    detail: "Offline — showing \(snapshot.feed.apps.count) cached app(s)",
+                    checkedAt: snapshot.storedAt
+                )
+                feeds.append(snapshot.feed)
             } else {
                 sourceHealth[key] = IZSourceHealth(
                     state: .unreachable,
@@ -263,7 +337,7 @@ final class IZCatalogModel {
             active.map { ($0.url.absoluteString, $0.name) },
             uniquingKeysWith: { first, _ in first }
         )
-        let merged = IZCatalogBuilder.build(loads.compactMap(\.feed))
+        let merged = IZCatalogBuilder.build(feeds)
             .replacingSourceNames(names)
         catalog = merged
         lastUpdated = now

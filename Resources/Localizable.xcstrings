@@ -1,0 +1,25 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Discover" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আবিষ্কার" } } } },
+    "Home" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "হোম" } } } },
+    "Library" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "লাইব্রেরি" } } } },
+    "Certificates" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সার্টিফিকেট" } } } },
+    "Settings" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সেটিংস" } } } },
+    "Search All" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সব খুঁজুন" } } } },
+    "Updates" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আপডেট" } } } },
+    "Signed" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "স্বাক্ষরিত" } } } },
+    "Downloaded" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ডাউনলোড করা" } } } },
+    "Imported" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ইমপোর্ট করা" } } } },
+    "Sources" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "উৎস" } } } },
+    "Update All" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সব আপডেট করুন" } } } },
+    "Recently updated" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "সাম্প্রতিক আপডেট" } } } },
+    "Install" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ইনস্টল" } } } },
+    "Download" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ডাউনলোড" } } } },
+    "Cancel" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "বাতিল" } } } },
+    "Retry" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "আবার চেষ্টা করুন" } } } },
+    "Appearance" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "চেহারা" } } } },
+    "Language" : { "localizations" : { "bn" : { "stringUnit" : { "state" : "translated", "value" : "ভাষা" } } } }
+  },
+  "version" : "1.0"
+}

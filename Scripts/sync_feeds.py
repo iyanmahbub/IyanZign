@@ -43,6 +43,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -196,6 +197,33 @@ class Release:
             minimum_os=extract_minimum_os(notes),
         )
 
+    @classmethod
+    def from_feed(cls, entry: Dict[str, Any]) -> "Release":
+        """Rebuild a release from an entry written by :meth:`to_dict`."""
+        assets = [
+            Asset(
+                name=str(item.get("name", "")),
+                size=int(item.get("size") or 0),
+                url=str(item.get("url", "")),
+                digest=item.get("digest"),
+                label=item.get("label"),
+            )
+            for item in entry.get("assets", []) or []
+            if isinstance(item, dict)
+        ]
+        return cls(
+            tag=str(entry.get("tag", "")),
+            version=str(entry.get("version", "")),
+            name=str(entry.get("name") or entry.get("tag") or ""),
+            draft=bool(entry.get("draft", False)),
+            prerelease=bool(entry.get("prerelease", False)),
+            published_at=entry.get("published_at"),
+            url=str(entry.get("url", "")),
+            notes=str(entry.get("notes") or ""),
+            assets=sorted(assets, key=lambda asset: asset.name),
+            minimum_os=entry.get("minimum_os"),
+        )
+
     @property
     def channel(self) -> str:
         return classify_channel(self.version, self.prerelease)
@@ -312,6 +340,8 @@ def version_entries(
     repository: str,
     current_version: Optional[str],
     pending_date: Optional[str] = None,
+    include_pending: bool = True,
+    minimum_os: str = "17.0",
 ) -> List[Dict[str, Any]]:
     """Build the multi-version catalog list, newest release first."""
     entries: List[Dict[str, Any]] = []
@@ -327,12 +357,12 @@ def version_entries(
                 "size": asset.size,
                 "sha256": asset.sha256 or "",
                 "channel": release.channel,
-                "minimumOS": release.minimum_os or "17.0",
+                "minimumOS": release.minimum_os or minimum_os,
             }
             entries.append(entry)
             seen.add(release.version)
             break
-    if current_version and current_version not in seen:
+    if include_pending and current_version and current_version not in seen:
         channel = classify_channel(current_version, "-" in current_version)
         entries.insert(
             0,
@@ -343,7 +373,7 @@ def version_entries(
                 "size": 0,
                 "sha256": "",
                 "channel": channel,
-                "minimumOS": "17.0",
+                "minimumOS": minimum_os,
                 "pending": True,
             },
         )
@@ -356,8 +386,18 @@ def render_apps(
     site_url: str,
     current_version: Optional[str],
     pending_date: Optional[str] = None,
+    *,
+    include_pending: bool = True,
+    minimum_os: str = "17.0",
 ) -> str:
-    versions = version_entries(releases, repository, current_version, pending_date)
+    versions = version_entries(
+        releases,
+        repository,
+        current_version,
+        pending_date,
+        include_pending=include_pending,
+        minimum_os=minimum_os,
+    )
     latest = versions[0] if versions else None
     app_entry: Dict[str, Any] = {
         "name": APP_NAME,
@@ -396,7 +436,7 @@ def render_apps(
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
-def render_json(releases: Sequence[Release], repository: str) -> str:
+def render_json(releases: Sequence[Release], repository: str, current_version: Optional[str] = None) -> str:
     channels: Dict[str, List[Dict[str, Any]]] = {channel: [] for channel in CHANNEL_ORDER}
     for release in releases:
         channels.setdefault(release.channel, []).append(release.to_dict())
@@ -404,10 +444,55 @@ def render_json(releases: Sequence[Release], repository: str) -> str:
         "project": APP_NAME,
         "bundle_identifier": BUNDLE_ID,
         "repository": repository,
+        "currentVersion": current_version or "",
         "channels": channels,
         "releases": [release.to_dict() for release in releases],
     }
     return json.dumps(document, indent=2, ensure_ascii=False, sort_keys=False) + "\n"
+
+
+# The portal mirrors the two channels the application exposes. Nightly, alpha,
+# and dev builds are internal: they are published as workflow artifacts and a
+# single rolling prerelease, never as an installable app channel.
+PUBLIC_CHANNELS = ("stable", "beta", "rc")
+
+
+def render_nightly_apps(releases: Sequence[Release], repository: str, site_url: str) -> str:
+    """A catalog carrying optional nightly builds for users who ask for them."""
+    versions = version_entries(releases, repository, None, None, include_pending=False)
+    document = {
+        "name": f"{APP_NAME} Nightly",
+        "identifier": BUNDLE_ID,
+        "sourceURL": f"{site_url}feeds/apps-nightly.json",
+        "subtitle": "Optional nightly builds",
+        "description": "Nightly packages of IyanZign, published unsigned for testing only.",
+        "iconURL": f"{site_url}website/assets/logo.svg",
+        "tintColor": "38BDF8",
+        "apps": [
+            {
+                "name": APP_NAME,
+                "identifier": BUNDLE_ID,
+                "bundleIdentifier": BUNDLE_ID,
+                "developerName": APP_NAME,
+                "subtitle": "Optional nightly builds",
+                "localizedDescription": "Unsigned nightly packages for testing. Install them beside a stable copy.",
+                "iconURL": f"{site_url}website/assets/logo.svg",
+                "tintColor": "38BDF8",
+                "category": "utilities",
+                "versions": versions,
+            }
+        ],
+        "versions": versions,
+        "channels": {
+            "stable": [],
+            "rc": [],
+            "beta": [],
+            "alpha": [],
+            "nightly": [entry["version"] for entry in versions],
+            "dev": [],
+        },
+    }
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
 def render_appcast(releases: Sequence[Release], repository: str, site_url: str) -> str:
@@ -472,6 +557,24 @@ def canonicalize_url(value: str) -> str:
     return urlunsplit((scheme, host, path, parts.query, ""))
 
 
+CATALOG_CATEGORIES = (
+    ("official", ("official", "official catalog", "catalog index")),
+    ("developer", ("dev", "code", "studio", "xcode", "sdk")),
+    ("utilities", ("util", "tool", "clean", "storage", "file", "system")),
+    ("media", ("media", "photo", "video", "music", "image", "stream")),
+    ("games", ("game", "ember", "play", "emulator")),
+)
+
+
+def catalog_category(entry: Dict[str, Any]) -> str:
+    """Classify a shipped catalog so the explorer can group it."""
+    haystack = " ".join(str(entry.get(key, "")) for key in ("id", "name", "url")).lower()
+    for category, needles in CATALOG_CATEGORIES:
+        if any(needle in haystack for needle in needles):
+            return category
+    return "community"
+
+
 def load_catalogs(path: Path) -> Tuple[List[Dict[str, Any]], List[str], Optional[str]]:
     """Read, validate, and de-duplicate the curated source list."""
     try:
@@ -509,13 +612,39 @@ def load_catalogs(path: Path) -> Tuple[List[Dict[str, Any]], List[str], Optional
 
 
 def render_catalogs(sources: Sequence[Dict[str, Any]], generated_at: Optional[str]) -> str:
+    annotated = []
+    for source in sources:
+        entry = dict(source)
+        entry.setdefault("category", catalog_category(entry))
+        annotated.append(entry)
+    categories: Dict[str, int] = {}
+    for entry in annotated:
+        label = str(entry.get("category") or "community")
+        categories[label] = categories.get(label, 0) + 1
     document = {
         "project": APP_NAME,
         "generatedAt": generated_at or "",
-        "count": len(sources),
-        "sources": list(sources),
+        "count": len(annotated),
+        "categories": dict(sorted(categories.items())),
+        "sources": annotated,
     }
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
+def load_release_feed(path: Path) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Read the release feed written beside this process.
+
+    A network failure must not publish an empty feed, so when the live request
+    fails the committed document is reused instead of being erased.
+    """
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return [], None
+    releases = payload.get("releases") if isinstance(payload, dict) else None
+    if not isinstance(releases, list):
+        return [], None
+    return releases, payload.get("generatedAt")
 
 
 def write_if_changed(path: Path, content: str, check_only: bool) -> bool:
@@ -552,6 +681,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--include-drafts", action="store_true", help="Include draft releases (requires an authenticated request)")
     parser.add_argument("--check", action="store_true", help="Fail with exit code 1 when the committed files would change")
     parser.add_argument("--dry-run", action="store_true", help="Print the generated files to standard output without writing")
+    parser.add_argument("--nightly-catalog", action="store_true", help="Also emit feeds/apps-nightly.json from nightly releases")
+    parser.add_argument("--public-only", action="store_true", help="Publish stable, beta, and rc channels only")
     return parser.parse_args(argv)
 
 
@@ -562,11 +693,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"error: --repo must look like owner/name, got {args.repo!r}; set GITHUB_REPOSITORY or pass --repo when the origin remote is unavailable", file=sys.stderr)
         return 2
 
+    release_path = args.docs_dir / "feeds" / "releases.json"
     try:
         releases = fetch_releases(args.repo, args.token, args.limit, args.api_url)
     except FeedError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
+        # Offline builds (a local preview, a documentation rebuild without a
+        # token) must not replace a published feed with an empty document.
+        cached, cached_at = load_release_feed(release_path)
+        if not cached:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"warning: {exc}; reusing {len(cached)} cached release entries", file=sys.stderr)
+        releases = [Release.from_feed(entry) for entry in cached]
 
     if not args.include_drafts:
         releases = [release for release in releases if not release.draft]
@@ -585,13 +723,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for finding in findings:
         print(f"catalog audit: {finding}", file=sys.stderr)
 
+    if args.public_only:
+        # Nightly, alpha, and dev builds stay out of the installable feed. They
+        # are delivered as workflow artifacts and one rolling prerelease.
+        releases = [release for release in releases if release.channel in PUBLIC_CHANNELS]
+
     pending_date = changelog_date(Path("Docs/CHANGELOG.md"), current_version) if current_version else None
     documents = {
         "apps.json": render_apps(releases, args.repo, site_url, current_version, pending_date),
-        "releases.json": render_json(releases, args.repo),
+        "releases.json": render_json(releases, args.repo, current_version),
         "appcast.xml": render_appcast(releases, args.repo, site_url),
         "catalogs.json": render_catalogs(catalogs, catalogs_generated_at),
     }
+    if args.nightly_catalog:
+        documents["apps-nightly.json"] = render_nightly_apps(releases, args.repo, site_url)
 
     if args.dry_run:
         for name, content in documents.items():

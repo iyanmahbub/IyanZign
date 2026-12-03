@@ -61,6 +61,43 @@ enum IZInstallStage: String, Sendable, Equatable, CaseIterable {
     }
 }
 
+
+/// Lifecycle shared by background operations.
+enum IZOperationPhase: String, Sendable, Equatable, CaseIterable {
+    case idle
+    case queued
+    case running
+    case succeeded
+    case failed
+    case cancelled
+
+    var isTerminal: Bool {
+        switch self {
+        case .succeeded, .failed, .cancelled:
+            return true
+        case .idle, .queued, .running:
+            return false
+        }
+    }
+
+    var isActive: Bool {
+        self == .queued || self == .running
+    }
+}
+
+/// Observable progress of one package operation.
+struct IZInstallOperation: Sendable, Equatable {
+    var phase: IZOperationPhase = .idle
+    var stage: IZInstallStage = .queued
+    var progress: Double = 0
+    var detail: String = ""
+    var resultURL: URL?
+
+    var isActive: Bool {
+        phase.isActive
+    }
+}
+
 /// One package waiting in the bulk signing tray.
 struct IZSigningQueueItem: Identifiable, Sendable, Equatable {
     let id: UUID
@@ -154,6 +191,12 @@ struct IZPreFlightConfiguration: Codable, Sendable, Equatable {
     var bundleIdentifier: String
     var version: String
     var buildNumber: String
+    var bundleIdentifierPrefix: String
+    var bundleIdentifierSuffix: String
+    var removeWatchApps: Bool
+    var removeExtensions: Bool
+    var removeUnusedLanguages: Bool
+    var enablesFilesSharing: Bool
     var liquidGlassCompatibility: Bool
     var removeIncompatibleEntitlements: Bool
     var iconPNGData: Data?
@@ -164,6 +207,12 @@ struct IZPreFlightConfiguration: Codable, Sendable, Equatable {
         bundleIdentifier: String = "",
         version: String = "",
         buildNumber: String = "",
+        bundleIdentifierPrefix: String = "",
+        bundleIdentifierSuffix: String = "",
+        removeWatchApps: Bool = false,
+        removeExtensions: Bool = false,
+        removeUnusedLanguages: Bool = false,
+        enablesFilesSharing: Bool = false,
         liquidGlassCompatibility: Bool = true,
         removeIncompatibleEntitlements: Bool = true,
         iconPNGData: Data? = nil,
@@ -173,6 +222,12 @@ struct IZPreFlightConfiguration: Codable, Sendable, Equatable {
         self.bundleIdentifier = bundleIdentifier
         self.version = version
         self.buildNumber = buildNumber
+        self.bundleIdentifierPrefix = bundleIdentifierPrefix
+        self.bundleIdentifierSuffix = bundleIdentifierSuffix
+        self.removeWatchApps = removeWatchApps
+        self.removeExtensions = removeExtensions
+        self.removeUnusedLanguages = removeUnusedLanguages
+        self.enablesFilesSharing = enablesFilesSharing
         self.liquidGlassCompatibility = liquidGlassCompatibility
         self.removeIncompatibleEntitlements = removeIncompatibleEntitlements
         self.iconPNGData = iconPNGData

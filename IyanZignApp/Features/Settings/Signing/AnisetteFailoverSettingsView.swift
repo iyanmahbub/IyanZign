@@ -14,6 +14,7 @@ struct AnisetteFailoverSettingsView: View {
     @AppStorage("IZAnisetteFailoverEnabled")
     private var failoverEnabled = true
     @State private var status = "The default endpoint pool is active."
+    @State private var benchmark: [IZAnisetteBenchmark] = []
 
     private var endpoints: [URL] {
         servers
@@ -51,6 +52,34 @@ struct AnisetteFailoverSettingsView: View {
                 Button("Apply endpoint pool") {
                     apply()
                 }
+                Button("Benchmark endpoints") {
+                    Task {
+                        let client = IZAnisetteClient(servers: endpoints)
+                        benchmark = await client.benchmark()
+                    }
+                }
+                .disabled(endpoints.isEmpty)
+                if !benchmark.isEmpty {
+                    ForEach(benchmark) { result in
+                        HStack {
+                            Text(result.server.host ?? result.server.absoluteString)
+                            Spacer()
+                            if let latency = result.latency {
+                                Text("\(latency, format: .number.precision(.fractionLength(2))) s")
+                                    .monospacedDigit()
+                            }
+                            Image(
+                                systemName: result.isHealthy ? "checkmark.circle.fill" : "xmark.circle"
+                            )
+                            .foregroundStyle(result.isHealthy ? .green : .red)
+                        }
+                        .font(.caption)
+                        .accessibilityLabel(
+                            "\(result.server.absoluteString), "
+                                + (result.isHealthy ? "healthy" : result.detail)
+                        )
+                    }
+                }
                 Text(status)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -61,17 +90,34 @@ struct AnisetteFailoverSettingsView: View {
     }
 
     private func apply() {
-        guard endpoints.allSatisfy({ $0.scheme == "https" }) else {
-            status = "Every endpoint must use HTTPS."
+        guard endpoints.allSatisfy(Self.isPermitted) else {
+            status = "Use HTTPS, or HTTP for a local provisioning address."
             return
         }
         let client = IZAnisetteClient(servers: endpoints)
         Task {
             await client.update(servers: endpoints)
             status = endpoints.isEmpty
-                ? "The built-in endpoint pool is active."
+                ? "No endpoint is configured. Add the Mac-backed service to enable account setup."
                 : "Applied \(endpoints.count) endpoint(s)."
         }
+    }
+
+    private static func isPermitted(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else {
+            return false
+        }
+        if scheme == "https" {
+            return true
+        }
+        guard scheme == "http" else {
+            return false
+        }
+        return host == "localhost"
+            || host == "127.0.0.1"
+            || host.hasSuffix(".local")
+            || host.hasPrefix("192.168.")
+            || host.hasPrefix("10.")
     }
 }
 

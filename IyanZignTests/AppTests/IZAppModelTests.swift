@@ -10,7 +10,7 @@ import XCTest
 
 @MainActor
 final class IZAppModelTests: XCTestCase {
-    func testTabPreferencesKeepAtLeastTwoVisibleDestinations() {
+    func testTabBarKeepsTheFiveFixedDestinationsInOrder() {
         let suite = "IyanZignTests.tabs.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else {
             return XCTFail("test defaults must be available")
@@ -18,15 +18,49 @@ final class IZAppModelTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let preferences = IZTabPreferences(defaults: defaults)
-        XCTAssertEqual(preferences.visibleRoutes.count, IZRoute.tabs.count)
-
+        XCTAssertEqual(
+            preferences.visibleRoutes,
+            [.discover, .home, .library, .certificates, .settings],
+            "the bar must present the fixed order"
+        )
+        XCTAssertEqual(IZRoute.tabs, preferences.visibleRoutes, "the static order is the bar order")
         for route in IZRoute.tabs {
-            preferences.setVisible(false, for: route)
+            XCTAssertTrue(preferences.isVisible(route), "\(route.title) must always be visible")
         }
-        XCTAssertGreaterThanOrEqual(preferences.visibleRoutes.count, IZTabPreferences.minimumVisible)
+        XCTAssertEqual(preferences.launchRoute, .home, "Home is the default launch destination")
 
-        preferences.reset()
-        XCTAssertTrue(preferences.showsEverything)
+        preferences.launchRoute = .library
+        let reloaded = IZTabPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.launchRoute, .library, "the launch destination must persist")
+        XCTAssertEqual(reloaded.visibleRoutes, IZRoute.tabs, "a selection must not change the bar")
+    }
+
+    func testDowngradeComparesTheOfferWithTheInstalledRelease() throws {
+        let bundle = URL(string: "https://example.invalid/feed.json") ?? URL(fileURLWithPath: "/")
+        let package = URL(string: "https://example.invalid/app.ipa") ?? URL(fileURLWithPath: "/")
+        let source = IZCatalogSource(name: "Sample Source", feedURL: bundle)
+        let older = IZSourceVersion(version: "1.4.9", downloadURL: package)
+        let app = IZSourceApp(
+            id: "com.iyanzign.sample",
+            bundleIdentifier: "com.iyanzign.sample",
+            name: "Sample",
+            versions: [older],
+            source: source
+        )
+        let entry = IZCatalogEntry(app: app, sources: [source], screenshots: [])
+        let offer = try XCTUnwrap(entry.versionOffers.first)
+        XCTAssertTrue(
+            entry.isDowngrade(offer: offer, installedVersion: "1.5.0"),
+            "an older release must be reported as a downgrade"
+        )
+        XCTAssertFalse(
+            entry.isDowngrade(offer: offer, installedVersion: "1.4.0"),
+            "a newer release is an update, not a downgrade"
+        )
+        XCTAssertFalse(
+            entry.isDowngrade(offer: offer, installedVersion: ""),
+            "an unknown installed version cannot be compared"
+        )
     }
 
     func testIntegrityReportRequiresMatchingDigest() {
@@ -65,4 +99,5 @@ final class IZAppModelTests: XCTestCase {
         let entry = try JSONDecoder().decode(IZReleaseEntry.self, from: data)
         XCTAssertEqual(entry.preferredPackage?.name, "IyanZign-1.0.0-beta.1.ipa")
     }
+
 }

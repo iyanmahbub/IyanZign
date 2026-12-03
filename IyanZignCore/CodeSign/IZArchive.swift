@@ -44,6 +44,11 @@ public enum IZArchive {
     private static let endOfCentralDirectory: UInt32 = 0x0605_4B50
     private static let centralDirectoryEntry: UInt32 = 0x0201_4B50
     private static let localFileHeader: UInt32 = 0x0403_4B50
+    private static let zip64EndOfCentralDirectory: UInt32 = 0x0606_4B50
+    private static let zip64Locator: UInt32 = 0x0706_4B50
+    private static let zip64ExtraField: UInt16 = 0x0001
+    private static let zip64Sentinel32 = UInt32(0xFFFF_FFFF)
+    private static let zip64Sentinel16 = UInt16(0xFFFF)
     private static let stored: UInt16 = 0
     private static let deflated: UInt16 = 8
 
@@ -83,9 +88,19 @@ public enum IZArchive {
         let nameLength = Int(try reader.readUInt16LittleEndian())
         let extraLength = Int(try reader.readUInt16LittleEndian())
         try reader.skip(nameLength + extraLength)
+        // A directory carries no bytes of its own, and a data descriptor
+        // leaves the local header sizes at zero. The central directory is the
+        // only authoritative record of length, so the payload is always read
+        // with the size `entries(in:)` resolved.
+        guard !entry.isDirectory else {
+            return Data()
+        }
         let payload = try reader.readData(entry.compressedSize)
         switch method {
         case stored:
+            guard payload.count == entry.uncompressedSize else {
+                throw IZError.signing("entry \(entry.path) is truncated")
+            }
             return payload
         case deflated:
             return try inflate(payload, expected: entry.uncompressedSize)
@@ -148,14 +163,34 @@ public enum IZArchive {
         var output = writer.data
         let directoryOffset = output.count
         output.append(directoryWriter.data)
+        let needsZip64 = entryCount > Int(UInt16.max)
+            || directoryWriter.count > Int(UInt32.max)
+            || directoryOffset > Int(UInt32.max)
         var trailer = IZBinaryWriter()
+        if needsZip64 {
+            let zip64Offset = output.count
+            trailer.appendLittleEndian(zip64EndOfCentralDirectory)
+            trailer.appendLittleEndian(UInt64(44))
+            trailer.appendLittleEndian(UInt16(45))
+            trailer.appendLittleEndian(UInt16(45))
+            trailer.appendLittleEndian(UInt32(0))
+            trailer.appendLittleEndian(UInt32(0))
+            trailer.appendLittleEndian(UInt64(entryCount))
+            trailer.appendLittleEndian(UInt64(entryCount))
+            trailer.appendLittleEndian(UInt64(directoryWriter.count))
+            trailer.appendLittleEndian(UInt64(directoryOffset))
+            trailer.appendLittleEndian(zip64Locator)
+            trailer.appendLittleEndian(UInt32(0))
+            trailer.appendLittleEndian(UInt64(zip64Offset))
+            trailer.appendLittleEndian(UInt32(1))
+        }
         trailer.appendLittleEndian(endOfCentralDirectory)
         trailer.appendLittleEndian(UInt16(0))
         trailer.appendLittleEndian(UInt16(0))
-        trailer.appendLittleEndian(UInt16(entryCount))
-        trailer.appendLittleEndian(UInt16(entryCount))
-        trailer.appendLittleEndian(UInt32(directoryWriter.count))
-        trailer.appendLittleEndian(UInt32(directoryOffset))
+        trailer.appendLittleEndian(needsZip64 ? zip64Sentinel16 : UInt16(entryCount))
+        trailer.appendLittleEndian(needsZip64 ? zip64Sentinel16 : UInt16(entryCount))
+        trailer.appendLittleEndian(needsZip64 ? zip64Sentinel32 : UInt32(directoryWriter.count))
+        trailer.appendLittleEndian(needsZip64 ? zip64Sentinel32 : UInt32(directoryOffset))
         trailer.appendLittleEndian(UInt16(0))
         output.append(trailer.data)
         return output
@@ -225,6 +260,12 @@ public enum IZArchive {
     }
 
     private static func writeLocal(_ descriptor: Descriptor, into writer: inout IZBinaryWriter) {
+        let needsZip64 = descriptor.body.count > Int(UInt32.max)
+            || descriptor.payload.count > Int(UInt32.max)
+        // The local header always carries the real sizes. An entry above four
+        // gigabytes marks the field with the ZIP64 sentinel, and the extraction
+        // level stays at 20 because no extra field is written beside it.
+        let extra = IZBinaryWriter()
         writer.appendLittleEndian(localFileHeader)
         writer.appendLittleEndian(UInt16(20))
         writer.appendLittleEndian(UInt16(0x0800))
@@ -232,33 +273,57 @@ public enum IZArchive {
         writer.appendLittleEndian(UInt16(0))
         writer.appendLittleEndian(UInt16(0x21))
         writer.appendLittleEndian(descriptor.checksum)
-        writer.appendLittleEndian(UInt32(descriptor.body.count))
-        writer.appendLittleEndian(UInt32(descriptor.payload.count))
+        writer.appendLittleEndian(needsZip64 ? zip64Sentinel32 : UInt32(descriptor.body.count))
+        writer.appendLittleEndian(needsZip64 ? zip64Sentinel32 : UInt32(descriptor.payload.count))
         writer.appendLittleEndian(UInt16(descriptor.name.count))
-        writer.appendLittleEndian(UInt16(0))
+        writer.appendLittleEndian(UInt16(extra.count))
         writer.append(descriptor.name)
+        writer.append(extra.data)
         writer.append(descriptor.body)
     }
 
     private static func writeCentral(_ descriptor: Descriptor, into writer: inout IZBinaryWriter, offset: Int) {
+        let needsUncompressed = descriptor.payload.count > Int(UInt32.max)
+        let needsCompressed = descriptor.body.count > Int(UInt32.max)
+        let needsOffset = offset > Int(UInt32.max)
+        let versionNeeded: UInt16 = needsUncompressed || needsCompressed || needsOffset ? 45 : 20
+        // The extra field lists only the values the sentinels replaced, in the
+        // order the format defines: length, compressed length, then offset.
+        var extra = IZBinaryWriter()
+        if versionNeeded == 45 {
+            var body = IZBinaryWriter()
+            if needsUncompressed {
+                body.appendLittleEndian(UInt64(descriptor.payload.count))
+            }
+            if needsCompressed {
+                body.appendLittleEndian(UInt64(descriptor.body.count))
+            }
+            if needsOffset {
+                body.appendLittleEndian(UInt64(offset))
+            }
+            extra.appendLittleEndian(zip64ExtraField)
+            extra.appendLittleEndian(UInt16(body.count))
+            extra.append(body.data)
+        }
         writer.appendLittleEndian(centralDirectoryEntry)
         writer.appendLittleEndian(UInt16(0x031E))
-        writer.appendLittleEndian(UInt16(20))
+        writer.appendLittleEndian(versionNeeded)
         writer.appendLittleEndian(UInt16(0x0800))
         writer.appendLittleEndian(descriptor.method)
         writer.appendLittleEndian(UInt16(0))
         writer.appendLittleEndian(UInt16(0x21))
         writer.appendLittleEndian(descriptor.checksum)
-        writer.appendLittleEndian(UInt32(descriptor.body.count))
-        writer.appendLittleEndian(UInt32(descriptor.payload.count))
+        writer.appendLittleEndian(needsCompressed ? zip64Sentinel32 : UInt32(descriptor.body.count))
+        writer.appendLittleEndian(needsUncompressed ? zip64Sentinel32 : UInt32(descriptor.payload.count))
         writer.appendLittleEndian(UInt16(descriptor.name.count))
-        writer.appendLittleEndian(UInt16(0))
+        writer.appendLittleEndian(UInt16(extra.count))
         writer.appendLittleEndian(UInt16(0))
         writer.appendLittleEndian(UInt16(0))
         writer.appendLittleEndian(UInt16(0))
         writer.appendLittleEndian(UInt32(descriptor.mode) << 16)
-        writer.appendLittleEndian(UInt32(offset))
+        writer.appendLittleEndian(needsOffset ? zip64Sentinel32 : UInt32(offset))
         writer.append(descriptor.name)
+        writer.append(extra.data)
     }
 
     // MARK: - Helpers
@@ -286,11 +351,81 @@ public enum IZArchive {
                 guard offset + size <= bytes.count else {
                     throw IZError.signing("central directory lies outside the container")
                 }
+                let zip64 = count == Int(zip64Sentinel16)
+                    || size == Int(zip64Sentinel32)
+                    || offset == Int(zip64Sentinel32)
+                if zip64 {
+                    return try zip64CentralDirectory(
+                        bytes: bytes,
+                        endRecordStart: search
+                    )
+                }
                 return (offset, count)
             }
             search -= 1
         }
         throw IZError.signing("container has no central directory record")
+    }
+
+    private static func zip64CentralDirectory(
+        bytes: [UInt8],
+        endRecordStart: Int
+    ) throws -> (offset: Int, count: Int) {
+        let locatorLength = 20
+        guard endRecordStart >= locatorLength else {
+            throw IZError.signing("ZIP64 locator is missing")
+        }
+        var cursor = endRecordStart - locatorLength
+        let earliest = max(0, endRecordStart - locatorLength - 65_535)
+        while cursor >= earliest {
+            let candidate = UInt32(bytes[cursor]) | UInt32(bytes[cursor + 1]) << 8
+                | UInt32(bytes[cursor + 2]) << 16 | UInt32(bytes[cursor + 3]) << 24
+            if candidate == zip64Locator {
+                var locator = IZBinaryReader(bytes: Array(bytes[(cursor + 4)..<(cursor + locatorLength)]))
+                _ = try locator.readUInt32LittleEndian()
+                let recordOffset = Int(try locator.readUInt64LittleEndian())
+                _ = try locator.readUInt32LittleEndian()
+                return try readZip64EndRecord(bytes: bytes, at: recordOffset)
+            }
+            cursor -= 1
+        }
+        throw IZError.signing("ZIP64 locator is missing before the central directory")
+    }
+
+    private static func readZip64EndRecord(
+        bytes: [UInt8],
+        at offset: Int
+    ) throws -> (offset: Int, count: Int) {
+        guard offset >= 0, offset + 56 <= bytes.count else {
+            throw IZError.signing("ZIP64 central directory record lies outside the container")
+        }
+        var reader = IZBinaryReader(bytes: bytes)
+        try reader.seek(to: offset)
+        guard try reader.readUInt32LittleEndian() == zip64EndOfCentralDirectory else {
+            throw IZError.signing("ZIP64 central directory record is invalid")
+        }
+        let recordSize = Int(try reader.readUInt64LittleEndian())
+        guard recordSize >= 44, offset + 12 + recordSize <= bytes.count else {
+            throw IZError.signing("ZIP64 central directory record is truncated")
+        }
+        _ = try reader.readUInt16LittleEndian()
+        _ = try reader.readUInt16LittleEndian()
+        _ = try reader.readUInt32LittleEndian()
+        _ = try reader.readUInt32LittleEndian()
+        _ = try reader.readUInt64LittleEndian()
+        let count64 = try reader.readUInt64LittleEndian()
+        let size64 = try reader.readUInt64LittleEndian()
+        let offset64 = try reader.readUInt64LittleEndian()
+        guard count64 <= UInt64(Int.max), size64 <= UInt64(Int.max), offset64 <= UInt64(Int.max) else {
+            throw IZError.signing("ZIP64 central directory is too large to address")
+        }
+        let count = Int(count64)
+        let size = Int(size64)
+        let offset = Int(offset64)
+        guard offset + size <= bytes.count else {
+            throw IZError.signing("central directory lies outside the container")
+        }
+        return (offset, count)
     }
 
     private static func readDirectoryEntry(_ reader: inout IZBinaryReader) throws -> IZArchiveEntry? {
@@ -314,16 +449,83 @@ public enum IZArchive {
         let attributes = try reader.readUInt32LittleEndian()
         let localOffset = Int(try reader.readUInt32LittleEndian())
         let name = try reader.readCString(limit: nameLength)
-        try reader.skip(extraLength + commentLength)
+        let extra = try reader.readData(extraLength)
+        try reader.skip(commentLength)
+        var resolvedSizes = (compressed: compressedSize, uncompressed: uncompressedSize)
+        var resolvedOffset = localOffset
+        if compressedSize == Int(zip64Sentinel32)
+            || uncompressedSize == Int(zip64Sentinel32)
+            || localOffset == Int(zip64Sentinel32) {
+            let values = try zip64ExtendedValues(
+                extra,
+                uncompressed: uncompressedSize == Int(zip64Sentinel32),
+                compressed: compressedSize == Int(zip64Sentinel32),
+                localOffset: localOffset == Int(zip64Sentinel32)
+            )
+            if let value = values.uncompressed {
+                resolvedSizes.uncompressed = value
+            }
+            if let value = values.compressed {
+                resolvedSizes.compressed = value
+            }
+            if let value = values.localOffset {
+                resolvedOffset = value
+            }
+        }
         return IZArchiveEntry(
             path: name,
             method: method,
-            uncompressedSize: uncompressedSize,
-            compressedSize: compressedSize,
+            uncompressedSize: resolvedSizes.uncompressed,
+            compressedSize: resolvedSizes.compressed,
             checksum: checksum,
             mode: UInt16(truncatingIfNeeded: attributes >> 16),
-            localHeaderOffset: localOffset
+            localHeaderOffset: resolvedOffset
         )
+    }
+
+    private static func zip64ExtendedValues(
+        _ extra: Data,
+        uncompressed: Bool,
+        compressed: Bool,
+        localOffset: Bool
+    ) throws -> (uncompressed: Int?, compressed: Int?, localOffset: Int?) {
+        var reader = IZBinaryReader(data: extra)
+        var result: (uncompressed: Int?, compressed: Int?, localOffset: Int?) = (nil, nil, nil)
+        while reader.remaining >= 4 {
+            let header = try reader.readUInt16LittleEndian()
+            let length = Int(try reader.readUInt16LittleEndian())
+            guard reader.remaining >= length else {
+                throw IZError.signing("ZIP64 extra field is truncated")
+            }
+            let body = try reader.readData(length)
+            guard header == zip64ExtraField else {
+                continue
+            }
+            var values = IZBinaryReader(data: body)
+            if uncompressed, values.remaining >= 8 {
+                let value = try values.readUInt64LittleEndian()
+                guard value <= UInt64(Int.max) else {
+                    throw IZError.signing("ZIP64 entry is too large to address")
+                }
+                result.uncompressed = Int(value)
+            }
+            if compressed, values.remaining >= 8 {
+                let value = try values.readUInt64LittleEndian()
+                guard value <= UInt64(Int.max) else {
+                    throw IZError.signing("ZIP64 entry is too large to address")
+                }
+                result.compressed = Int(value)
+            }
+            if localOffset, values.remaining >= 8 {
+                let value = try values.readUInt64LittleEndian()
+                guard value <= UInt64(Int.max) else {
+                    throw IZError.signing("ZIP64 entry offset is too large to address")
+                }
+                result.localOffset = Int(value)
+            }
+            return result
+        }
+        return result
     }
 
     private static func safeURL(for path: String, in directory: URL) throws -> URL {

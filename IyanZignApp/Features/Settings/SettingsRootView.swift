@@ -37,12 +37,22 @@ struct IZSettingsHubView: View {
                 } label: {
                     Label("Language & accessibility", systemImage: "accessibility")
                 }
-                NavigationLink {
-                    IZTabCustomizationView()
-                } label: {
-                    Label("Tabs", systemImage: "rectangle.stack")
+                Picker(
+                    "Default launch tab",
+                    selection: Binding(
+                        get: { preferences.launchRoute },
+                        set: { preferences.launchRoute = $0 }
+                    )
+                ) {
+                    ForEach(IZRoute.tabs) { route in
+                        Label(route.title, systemImage: route.symbolName).tag(route)
+                    }
                 }
-                LabeledContent("Visible tabs", value: "\(preferences.visibleRoutes.count) of \(IZRoute.tabs.count)")
+                NavigationLink {
+                    IZTabBarEditorView()
+                } label: {
+                    Label("Tabs", systemImage: "rectangle.split.3x1")
+                }
             }
             Section("Device") {
                 NavigationLink {
@@ -51,6 +61,27 @@ struct IZSettingsHubView: View {
                     Label("Device link & just-in-time", systemImage: "cable.connector")
                 }
                 LabeledContent("Tunnel", value: model.tunnelActive ? "Active" : "Stopped")
+            }
+            Section("Updates") {
+                NavigationLink {
+                    UpdatesManagementView()
+                        .environment(model)
+                        .environment(catalog)
+                        .environment(automation)
+                        .environment(automation.updatePreferences)
+                } label: {
+                    Label("Updates", systemImage: "arrow.down.circle")
+                }
+                LabeledContent(
+                    "Pending",
+                    value: "\(model.availableUpdates(in: catalog.catalog).count)"
+                )
+                .font(.body.monospacedDigit())
+                LabeledContent(
+                    "Next renewal",
+                    value: automation.nextRenewalDate?.formatted(date: .abbreviated, time: .omitted)
+                        ?? "Not scheduled"
+                )
             }
             Section("Notifications") {
                 NavigationLink {
@@ -181,6 +212,7 @@ struct IZSettingsHubView: View {
             .environment(IZCredentialModel())
             .environment(IZTabPreferences())
             .environment(AutoRenewalCoordinator())
+            .environment(IZUpdatePreferences.shared)
     }
 }
 

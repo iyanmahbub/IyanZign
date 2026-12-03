@@ -92,6 +92,13 @@ public struct IZBinaryReader: Sendable {
         return UInt32(raw[3]) << 24 | UInt32(raw[2]) << 16 | UInt32(raw[1]) << 8 | UInt32(raw[0])
     }
 
+    /// Read a 64-bit little-endian integer.
+    public mutating func readUInt64LittleEndian() throws -> UInt64 {
+        let low = UInt64(try readUInt32LittleEndian())
+        let high = UInt64(try readUInt32LittleEndian())
+        return high << 32 | low
+    }
+
     /// Read a 64-bit big-endian integer.
     public mutating func readUInt64() throws -> UInt64 {
         let high = try readUInt32()
@@ -197,6 +204,12 @@ public struct IZBinaryWriter: Sendable {
         append(UInt32(value & 0xFFFF_FFFF))
     }
 
+    /// Append a 64-bit little-endian integer.
+    public mutating func appendLittleEndian(_ value: UInt64) {
+        appendLittleEndian(UInt32(value & 0xFFFF_FFFF))
+        appendLittleEndian(UInt32((value >> 32) & 0xFFFF_FFFF))
+    }
+
     /// Overwrite four bytes at an absolute position.
     public mutating func replaceUInt32(_ value: UInt32, at position: Int) throws {
         guard position >= 0, position + 4 <= storage.count else {
@@ -226,6 +239,6 @@ extension Data {
 
     /// A stable identifier derived from the bytes themselves.
     public var izzSlug: String {
-        prefix(12).izzHex
+        self.prefix(12).izzHex
     }
 }

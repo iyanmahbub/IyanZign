@@ -10,7 +10,26 @@
 
 import Foundation
 import IyanZignCore
+import LocalAuthentication
 import Observation
+
+/// One certificate/profile validation finding.
+struct IZCredentialIssue: Identifiable, Sendable, Equatable {
+    enum Severity: String, Sendable {
+        case blocker
+        case warning
+    }
+
+    let id: UUID
+    let severity: Severity
+    let message: String
+
+    init(id: UUID = UUID(), severity: Severity, message: String) {
+        self.id = id
+        self.severity = severity
+        self.message = message
+    }
+}
 
 @MainActor
 @Observable
@@ -19,6 +38,10 @@ final class IZCredentialModel {
     private(set) var certificate: IZSigningCertificate?
     /// Facts about the stored provisioning profile.
     private(set) var profile: IZProvisioningSummary?
+    /// Every certificate in the imported identity, leaf first.
+    private(set) var identityCertificates: [IZX509Certificate] = []
+    /// Provisioned device identifiers, when the profile names them.
+    private(set) var provisionedDevices: [String] = []
     /// Whether an archive is stored.
     private(set) var hasCertificate = false
     /// Whether a profile is stored.
@@ -32,13 +55,28 @@ final class IZCredentialModel {
     /// Profile downloaded alongside `pendingArchiveData`.
     var pendingProfileData: Data?
     /// Live revocation state from the most recent status check.
-    var revocationState: IZOCSPStatus.State = .unknown
+    var revocationState: IZOCSPStatus.State = .unchecked
     /// Moment the revocation state was observed.
     var revocationCheckedAt: Date?
+    /// Latest signed responder result.
+    var revocationStatus: IZOCSPStatus?
+    /// Policy applied when signing.
+    var revocationPolicy: IZRevocationPolicy {
+        didSet {
+            UserDefaults.standard.set(revocationPolicy.rawValue, forKey: Self.policyKey)
+        }
+    }
+    /// Upfront pair validation issues for the current identity.
+    var pairIssues: [IZCredentialIssue] = []
+
+    private static let policyKey = "IZRevocationPolicy"
 
     private var credentials: IZStoredCredentials?
 
     init() {
+        revocationPolicy = IZRevocationPolicy(
+            rawValue: UserDefaults.standard.string(forKey: Self.policyKey) ?? ""
+        ) ?? .warn
         reload()
     }
 
@@ -48,6 +86,8 @@ final class IZCredentialModel {
             credentials = nil
             certificate = nil
             profile = nil
+            identityCertificates = []
+            provisionedDevices = []
             hasCertificate = false
             hasProfile = false
             statusMessage = "No signing identity is stored."
@@ -56,16 +96,21 @@ final class IZCredentialModel {
         credentials = stored
         hasCertificate = stored.hasCertificate
         hasProfile = stored.provisioningProfile != nil
-        certificate = try? IZCredentialVault.describe(
-            archive: stored.certificateArchive,
-            password: stored.certificatePassword,
-            now: now
-        )
+        certificate = try? IZCredentialVault.describe(stored: stored, now: now)
         if let data = stored.provisioningProfile {
             profile = try? IZCredentialVault.describe(profile: data, now: now)
+            provisionedDevices = (try? IZProvisioningProfile(data: data))?.provisionedDevices ?? []
         } else {
             profile = nil
+            provisionedDevices = []
         }
+        if stored.hasCertificate,
+           let identity = try? IZCredentialVault.identity(from: stored) {
+            identityCertificates = identity.chain.compactMap { try? IZX509Certificate(certificate: $0) }
+        } else {
+            identityCertificates = []
+        }
+        _ = validatePair()
         statusMessage = summary()
     }
 
@@ -127,16 +172,15 @@ final class IZCredentialModel {
             return
         }
         do {
-            let identity = try IZCryptoIdentity(
-                p12: stored.certificateArchive,
-                password: stored.certificatePassword
-            )
+            let identity = try IZCredentialVault.identity(from: stored)
             let status = try await IZLiveOcspChecker().check(identity: identity)
             revocationState = status.state
+            revocationStatus = status
             revocationCheckedAt = status.checkedAt
             statusMessage = "Certificate status: \(status.state.rawValue)."
         } catch {
             revocationState = .unknown
+            revocationStatus = nil
             statusMessage = IZDiagnostics.describe(error)
         }
     }
@@ -203,6 +247,132 @@ final class IZCredentialModel {
             statusMessage = "Removed the stored credentials."
         } catch {
             statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Validate the stored identity against a profile and target.
+    func validatePair(
+        bundleIdentifier: String = "",
+        deviceUDID: String? = nil
+    ) -> [IZCredentialIssue] {
+        var issues: [IZCredentialIssue] = []
+        guard let stored = credentials ?? IZCredentialVault.load() else {
+            return [IZCredentialIssue(severity: .blocker, message: "No signing identity is stored.")]
+        }
+        guard stored.hasCertificate else {
+            issues.append(IZCredentialIssue(severity: .blocker, message: "Import a PKCS #12 archive."))
+            return issues
+        }
+        guard let identity = try? IZCredentialVault.identity(from: stored) else {
+            pairIssues = [IZCredentialIssue(severity: .blocker, message: "The archive password is incorrect.")]
+            return pairIssues
+        }
+        if !identity.isValid() {
+            issues.append(IZCredentialIssue(severity: .blocker, message: "The signing certificate has expired."))
+        }
+        guard let profileData = stored.provisioningProfile else {
+            issues.append(IZCredentialIssue(severity: .blocker, message: "Import a provisioning profile."))
+            pairIssues = issues
+            return issues
+        }
+        guard let profile = try? IZProvisioningProfile(data: profileData) else {
+            return [IZCredentialIssue(severity: .blocker, message: "The provisioning profile cannot be read.")]
+        }
+        if !identity.isValid(), !issues.contains(where: { $0.message.contains("expired") }) {
+            issues.append(IZCredentialIssue(severity: .blocker, message: "The signing certificate is outside its validity window."))
+        }
+        if !profile.includes(certificate: identity.leafDER()) {
+            issues.append(
+                IZCredentialIssue(severity: .blocker, message: "The profile does not contain this certificate.")
+            )
+        }
+        if !profile.isValid() {
+            issues.append(IZCredentialIssue(severity: .blocker, message: "The provisioning profile has expired."))
+        }
+        if let team = identity.teamIdentifier, !team.isEmpty,
+           !profile.teamIdentifier.isEmpty, team != profile.teamIdentifier {
+            issues.append(
+                IZCredentialIssue(severity: .blocker, message: "Certificate team \(team) differs from the profile team.")
+            )
+        }
+        if !bundleIdentifier.isEmpty, !profile.covers(bundleIdentifier: bundleIdentifier) {
+            issues.append(
+                IZCredentialIssue(
+                    severity: .blocker,
+                    message: "The profile authorizes \(profile.bundleIdentifier), not \(bundleIdentifier)."
+                )
+            )
+        }
+        if let deviceUDID, !profile.includes(device: deviceUDID) {
+            issues.append(
+                IZCredentialIssue(
+                    severity: .blocker,
+                    message: "This device is not listed in the provisioning profile."
+                )
+            )
+        }
+        if profile.expiresSoon {
+            issues.append(IZCredentialIssue(severity: .warning, message: "The profile expires within a week."))
+        }
+        pairIssues = issues
+        return issues
+    }
+
+    /// Install an identity produced by the developer portal.
+    func installProvisioned(_ identity: IZProvisionedIdentity) {
+        var updated = credentials ?? IZStoredCredentials(
+            certificateArchive: Data(),
+            certificatePassword: "",
+            provisioningProfile: nil
+        )
+        updated.certificateArchive = Data()
+        updated.certificatePassword = ""
+        updated.issuedCertificate = identity.certificate
+        updated.issuedCertificateChain = identity.chain
+        updated.issuedPrivateKeyTag = identity.privateKeyTag
+        updated.provisioningProfile = identity.profile
+        do {
+            try IZCredentialVault.store(updated)
+            credentials = updated
+            hasCertificate = true
+            hasProfile = true
+            reload()
+            statusMessage = "Issued \(identity.team.name) certificate and profile."
+        } catch {
+            statusMessage = IZDiagnostics.describe(error)
+        }
+    }
+
+    /// Export a certificate archive to a temporary file after the device owner
+    /// authenticates. Export is refused when the vault holds an issued
+    /// certificate without an archive, because an issued certificate cannot be
+    /// rebuilt into a transferable archive from the leaf alone.
+    func exportCertificate() async -> URL? {
+        guard let stored = credentials ?? IZCredentialVault.load(), stored.hasCertificate else {
+            statusMessage = "There is no certificate to export."
+            return nil
+        }
+        guard !stored.certificateArchive.isEmpty else {
+            statusMessage = "This identity was issued on this device and has no archive to export."
+            return nil
+        }
+        let context = LAContext()
+        context.localizedCancelTitle = "Cancel"
+        do {
+            let reason = "Export the IyanZign signing archive"
+            guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) else {
+                statusMessage = "Authentication did not complete."
+                return nil
+            }
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("IyanZign-\(UUID().uuidString)")
+                .appendingPathExtension("p12")
+            try stored.certificateArchive.write(to: url, options: .completeFileProtection)
+            statusMessage = "Exported the encrypted signing archive."
+            return url
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
         }
     }
 

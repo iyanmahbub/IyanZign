@@ -2,14 +2,26 @@
 //  IZPackageDownloader.swift
 //  IyanZign
 //
-//  Package download with nothing left half-written: the download lands in a
-//  temporary file, moves into the downloads directory only when the server
-//  answered with a success status and a plausible payload, and a partial file is
-//  never handed to the installer.
+//  Package transport that reports byte progress, keeps partial transfers in a
+//  background URLSession, stores resume data when a connection fails, verifies
+//  the destination, and never leaves a half-written package in Downloads.
 //
 
 import Foundation
 import IyanZignCore
+
+/// Byte-level progress for one transfer.
+struct IZDownloadProgress: Sendable, Equatable {
+    let bytesWritten: Int64
+    let totalBytes: Int64
+
+    var fraction: Double {
+        guard totalBytes > 0 else {
+            return 0
+        }
+        return min(1, max(0, Double(bytesWritten) / Double(totalBytes)))
+    }
+}
 
 /// Downloads packages from a catalog source.
 actor IZPackageDownloader {
@@ -18,46 +30,178 @@ actor IZPackageDownloader {
     /// Largest payload accepted as a package.
     static let maximumPayloadSize = 2 * 1024 * 1024 * 1024
 
-    private let session: URLSession
+    private struct Active: @unchecked Sendable {
+        let session: URLSession
+        let task: URLSessionDownloadTask
+    }
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    private let session: URLSession
+    private let resumeDirectory: URL
+    private var active: [UUID: Active] = [:]
+
+    init(session: URLSession? = nil, resumeDirectory: URL? = nil) {
+        self.resumeDirectory = resumeDirectory
+            ?? IZAppPaths.containerRoot.appendingPathComponent("ResumeData", isDirectory: true)
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.background(
+                withIdentifier: "com.iyanzign.app.downloads"
+            )
+            configuration.sessionSendsLaunchEvents = true
+            configuration.isDiscretionary = false
+            self.session = URLSession(configuration: configuration)
+        }
     }
 
     /// Download `url` into the downloads directory as `fileName`.
     func download(_ url: URL, named fileName: String) async throws -> URL {
+        try await download(url, named: fileName) { _ in }
+    }
+
+    /// Download with byte progress and automatic resume after a failed attempt.
+    func download(
+        _ url: URL,
+        named fileName: String,
+        onProgress: @escaping @Sendable (IZDownloadProgress) -> Void
+    ) async throws -> URL {
+        let identifier = UUID()
+        let destination = try prepareDestination(named: fileName)
+        let resumeKey = Self.resumeKey(for: url)
+        let resumeURL = resumeDirectory.appendingPathComponent(resumeKey)
         var request = URLRequest(url: url)
         request.timeoutInterval = 300
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
-        let (temporary, response) = try await session.download(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw IZError.transport("the server did not answer with HTTP")
+        let resumeData = try? Data(contentsOf: resumeURL)
+        let result = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let delegate = IZDownloadSessionDelegate(
+                    onProgress: onProgress
+                ) { outcome in
+                    Task {
+                        await self.finish(identifier)
+                    }
+                    continuation.resume(with: outcome)
+                }
+                let baseConfiguration = session.configuration
+                let configuration: URLSessionConfiguration
+                if let backgroundIdentifier = baseConfiguration.identifier {
+                    let transfer = URLSessionConfiguration.background(
+                        withIdentifier: "\(backgroundIdentifier).\(identifier.uuidString)"
+                    )
+                    transfer.sessionSendsLaunchEvents = true
+                    transfer.isDiscretionary = false
+                    configuration = transfer
+                } else {
+                    configuration = baseConfiguration
+                }
+                let downloadSession = URLSession(
+                    configuration: configuration,
+                    delegate: delegate,
+                    delegateQueue: nil
+                )
+                let task = resumeData.map { downloadSession.downloadTask(withResumeData: $0) }
+                    ?? downloadSession.downloadTask(with: request)
+                active[identifier] = Active(session: downloadSession, task: task)
+                task.resume()
+            }
+        } onCancel: {
+            Task {
+                await self.cancel(identifier)
+            }
         }
-        guard (200..<300).contains(http.statusCode) else {
-            throw IZError.transport("the server answered \(http.statusCode)")
+        switch result {
+        case .success(let temporary):
+            defer {
+                try? FileManager.default.removeItem(at: temporary)
+                try? FileManager.default.removeItem(at: resumeURL)
+            }
+            let size = try Self.size(of: temporary)
+            guard size >= Self.minimumPayloadSize else {
+                throw IZError.signing("the download is too small to be a package")
+            }
+            guard size <= Self.maximumPayloadSize else {
+                throw IZError.signing("the download is larger than the engine accepts")
+            }
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: temporary, to: destination)
+            return destination
+        case .failure(let error):
+            if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                try? FileManager.default.createDirectory(
+                    at: resumeDirectory,
+                    withIntermediateDirectories: true
+                )
+                try? data.write(to: resumeURL, options: .atomic)
+            }
+            throw IZError.transport(Self.message(for: error))
         }
-        let size = try Self.size(of: temporary)
-        guard size >= Self.minimumPayloadSize else {
-            throw IZError.signing("the download is too small to be a package")
+    }
+
+    /// Cancel every transfer started by this actor.
+    func cancelAll() {
+        let current = Array(active.values)
+        active.removeAll()
+        for item in current {
+            item.task.cancel()
+            item.session.finishTasksAndInvalidate()
         }
-        guard size <= Self.maximumPayloadSize else {
-            throw IZError.signing("the download is larger than the engine accepts")
-        }
-        let directory = IZAppPaths.downloadsDirectory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent(Self.safeName(fileName))
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
-        }
-        try FileManager.default.moveItem(at: temporary, to: destination)
-        return destination
     }
 
     // MARK: - Private
 
+    private func finish(_ identifier: UUID) {
+        if let item = active.removeValue(forKey: identifier) {
+            item.session.finishTasksAndInvalidate()
+        }
+    }
+
+    private func cancel(_ identifier: UUID) {
+        guard let item = active[identifier] else {
+            return
+        }
+        item.task.cancel(byProducingResumeData: { [resumeDirectory] data in
+            guard let data else {
+                return
+            }
+            let url = resumeDirectory.appendingPathComponent(Self.resumeKey(for: item.task.originalRequest?.url))
+            try? FileManager.default.createDirectory(
+                at: resumeDirectory,
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: url, options: .atomic)
+        })
+    }
+
+    private func prepareDestination(named fileName: String) throws -> URL {
+        let directory = IZAppPaths.downloadsDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent(Self.safeName(fileName))
+    }
+
+    private static func message(for error: Error) -> String {
+        if (error as NSError).code == NSURLErrorCancelled {
+            return "the download was cancelled"
+        }
+        return error.localizedDescription
+    }
+
     private static func size(of url: URL) throws -> Int {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         return (attributes[.size] as? NSNumber)?.intValue ?? 0
+    }
+
+    private nonisolated static func resumeKey(for url: URL?) -> String {
+        guard let url else {
+            return UUID().uuidString
+        }
+        return IZDigest.hexadecimal(IZDigest.hash(Data(url.absoluteString.utf8), algorithm: .sha256))
     }
 
     /// Keep the name a package can safely carry on disk.
@@ -65,7 +209,72 @@ actor IZPackageDownloader {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         let cleaned = String(fileName.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
         let trimmed = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "-."))
-        return trimmed.isEmpty ? "package.ipa" : trimmed
+        let base = trimmed.isEmpty ? "package.ipa" : trimmed
+        return base.hasSuffix(".ipa") ? base : "\(base).ipa"
+    }
+}
+
+/// Bridges URLSession's delegate callbacks into one checked continuation.
+private final class IZDownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (IZDownloadProgress) -> Void
+    private let onComplete: @Sendable (Result<URL, Error>) -> Void
+    private var didResume = false
+
+    init(
+        onProgress: @escaping @Sendable (IZDownloadProgress) -> Void,
+        onComplete: @escaping @Sendable (Result<URL, Error>) -> Void
+    ) {
+        self.onProgress = onProgress
+        self.onComplete = onComplete
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iyanzign-download-\(UUID().uuidString)")
+        do {
+            try FileManager.default.copyItem(at: location, to: copy)
+            resume(with: .success(copy))
+        } catch {
+            resume(with: .failure(error))
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        onProgress(
+            IZDownloadProgress(
+                bytesWritten: totalBytesWritten,
+                totalBytes: totalBytesExpectedToWrite
+            )
+        )
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        guard let error else {
+            return
+        }
+        resume(with: .failure(error))
+    }
+
+    private func resume(with result: Result<URL, Error>) {
+        guard !didResume else {
+            return
+        }
+        didResume = true
+        onComplete(result)
     }
 }
 

@@ -1,71 +1,52 @@
 //
-//  IZTabCustomizationView.swift
+//  TabBarEditorView.swift
 //  IyanZign
 //
-//  Five destinations are available and the bar shows the ones the user keeps.
-//  Order is the list order; the toggle is the eye. The bar never drops below two
-//  tabs, so the last two rows refuse to switch off instead of silently undoing
-//  the change later.
+//  The five destinations are fixed, so this screen explains the layout and
+//  chooses the launch destination instead of offering a custom bar. Discovery
+//  and Home remain the two places a user starts from; everything else is one tap
+//  away in the same order on every device.
 //
 
 import SwiftUI
 
-struct IZTabCustomizationView: View {
+struct IZTabBarEditorView: View {
     @Environment(IZTabPreferences.self)
     private var preferences
 
     var body: some View {
         List {
             Section {
-                ForEach(preferences.order) { route in
-                    row(for: route)
-                }
-                .onMove { source, destination in
-                    preferences.move(fromOffsets: source, toOffset: destination)
+                ForEach(IZTabPreferences.order) { route in
+                    Label(route.title, systemImage: route.symbolName)
                 }
             } header: {
                 Text("Tabs")
             } footer: {
-                Text("Drag to reorder. The bar always keeps at least two tabs.")
+                Text("Discover, Home, Library, Certificates, and Settings keep this order on every device.")
                     .font(.footnote)
             }
-            Section {
-                Button("Restore the default order") {
-                    preferences.reset()
+            Section("Launch") {
+                Picker(
+                    "Open on",
+                    selection: Binding(
+                        get: { preferences.launchRoute },
+                        set: { preferences.launchRoute = $0 }
+                    )
+                ) {
+                    ForEach(IZTabPreferences.order) { route in
+                        Label(route.title, systemImage: route.symbolName).tag(route)
+                    }
                 }
-                .disabled(preferences.showsEverything && preferences.order == IZRoute.tabs)
             }
         }
         .navigationTitle("Tabs")
-        #if os(iOS)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                EditButton()
-            }
-        }
-        #endif
-    }
-
-    private func row(for route: IZRoute) -> some View {
-        HStack(spacing: 12) {
-            Label(route.title, systemImage: route.symbolName)
-            Spacer(minLength: 8)
-            Toggle(
-                route.title,
-                isOn: Binding(
-                    get: { preferences.isVisible(route) },
-                    set: { preferences.setVisible($0, for: route) }
-                )
-            )
-            .labelsHidden()
-            .disabled(!preferences.canHide(route))
-        }
     }
 }
 
 #Preview {
     NavigationStack {
-        IZTabCustomizationView()
+        IZTabBarEditorView()
             .environment(IZTabPreferences())
     }
 }

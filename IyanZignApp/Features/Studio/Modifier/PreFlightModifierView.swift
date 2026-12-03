@@ -8,6 +8,7 @@
 //
 
 import IyanZignCore
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -21,8 +22,12 @@ struct PreFlightModifierView: View {
 
     @Environment(\.dismiss)
     private var dismiss
+    @Environment(IZAppModel.self)
+    private var model
 
     @State private var configuration: IZPreFlightConfiguration
+    @State private var presetName = ""
+    @State private var isSavingPreset = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var isImportingInjection = false
     @State private var statusMessage = ""
@@ -40,6 +45,7 @@ struct PreFlightModifierView: View {
     var body: some View {
         NavigationStack {
             Form {
+                previewSection
                 Section("Identity") {
                     TextField("Display name", text: $configuration.displayName)
                     TextField("Bundle identifier", text: $configuration.bundleIdentifier)
@@ -47,8 +53,20 @@ struct PreFlightModifierView: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
+                    TextField("Bundle ID prefix", text: $configuration.bundleIdentifierPrefix)
+                        .autocorrectionDisabled()
+                    TextField("Bundle ID suffix", text: $configuration.bundleIdentifierSuffix)
+                        .autocorrectionDisabled()
+                    knownIdentifierMenu
                     TextField("Version", text: $configuration.version)
                     TextField("Build", text: $configuration.buildNumber)
+                        .font(.body.monospacedDigit())
+                }
+                Section("Bundle contents") {
+                    Toggle("Strip Watch applications", isOn: $configuration.removeWatchApps)
+                    Toggle("Strip application extensions", isOn: $configuration.removeExtensions)
+                    Toggle("Strip unused languages", isOn: $configuration.removeUnusedLanguages)
+                    Toggle("Enable Files sharing", isOn: $configuration.enablesFilesSharing)
                 }
                 Section("Compatibility") {
                     Toggle("iOS 26 / 27 Liquid Glass compatibility", isOn: $configuration.liquidGlassCompatibility)
@@ -115,11 +133,37 @@ struct PreFlightModifierView: View {
                         dismiss()
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        ForEach(model.signingPresets) { preset in
+                            Button(preset.name) {
+                                configuration = model.configuration(configuration, applying: preset)
+                                statusMessage = "Applied the \(preset.name) preset."
+                            }
+                        }
+                        Divider()
+                        Button("Save current as preset") {
+                            isSavingPreset = true
+                        }
+                    } label: {
+                        Label("Presets", systemImage: "slider.horizontal.3")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
                         onSave(configuration)
                         dismiss()
                     }
+                }
+            }
+            .alert("Save Signing Preset", isPresented: $isSavingPreset) {
+                TextField("Name", text: $presetName)
+                Button("Save") {
+                    model.savePreset(named: presetName, configuration: configuration)
+                    presetName = ""
+                }
+                Button("Cancel", role: .cancel) {
+                    presetName = ""
                 }
             }
             .onChange(of: selectedPhoto) { _, item in
@@ -137,6 +181,71 @@ struct PreFlightModifierView: View {
                 }
             }
         }
+    }
+
+    private var previewSection: some View {
+        Section("Live preview") {
+            HStack(spacing: 14) {
+                if let data = configuration.iconPNGData, let image = platformImage(data) {
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 64, height: 64)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    Image(systemName: "app.fill")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.tint)
+                        .frame(width: 64, height: 64)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(configuration.displayName.isEmpty ? "Application" : configuration.displayName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(configuration.bundleIdentifier.isEmpty ? "Bundle identifier" : configuration.bundleIdentifier)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(configuration.version.isEmpty ? "Version" : configuration.version)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var knownIdentifierMenu: some View {
+        Menu("Use a known Bundle ID") {
+            ForEach(model.applications) { app in
+                Button(app.sourceBundleIdentifier) {
+                    configuration.bundleIdentifier = app.sourceBundleIdentifier
+                }
+            }
+            if model.applications.isEmpty {
+                Button("No installed identifiers") {}
+                    .disabled(true)
+            }
+        }
+        .font(.footnote)
+    }
+
+    private func platformImage(_ data: Data) -> Image? {
+        #if os(iOS)
+        guard let image = UIImage(data: data) else {
+            return nil
+        }
+        return Image(uiImage: image)
+        #elseif os(macOS)
+        guard let image = NSImage(data: data) else {
+            return nil
+        }
+        return Image(nsImage: image)
+        #else
+        return nil
+        #endif
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?) async {
@@ -163,11 +272,31 @@ struct PreFlightModifierView: View {
             context.fill(CGRect(origin: .zero, size: CGSize(width: side, height: side)))
             image.draw(in: CGRect(origin: origin, size: size))
         }
-        configuration.iconPNGData = square.pngData()
+        let png = square.pngData()
+        configuration.iconPNGData = png
         #else
         configuration.iconPNGData = data
         #endif
-        statusMessage = "Icon artwork is ready."
+        if let data = configuration.iconPNGData {
+            statusMessage = iconValidation(data)
+        }
+    }
+
+    private func iconValidation(_ data: Data) -> String {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return "The selected artwork is not a readable image."
+        }
+        guard image.width == image.height, image.width >= 120 else {
+            configuration.iconPNGData = nil
+            return "Icon must be square and at least 120 pixels. Choose another image."
+        }
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return "Icon artwork is ready."
+        default:
+            return "Icon is square; its transparent background will be flattened for every required size."
+        }
     }
 
     private func importInjections(_ urls: [URL]) {

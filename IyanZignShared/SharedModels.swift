@@ -74,3 +74,35 @@ public struct IZSharedInboxItem: Codable, Sendable, Equatable, Identifiable {
         self.receivedAt = receivedAt
     }
 }
+
+/// Work a Shortcuts or Share Sheet surface asked the app to perform.
+public struct IZPendingIntent: Codable, Identifiable, Sendable, Equatable, Hashable {
+    /// Action the app must run.
+    public enum Action: String, Codable, Sendable {
+        case sign
+        case enableJIT
+        case checkUpdates
+        case refreshSources
+    }
+
+    /// Stable operation identity.
+    public let id: UUID
+    /// Requested action.
+    public let action: Action
+    /// Package path for signing.
+    public let packagePath: String?
+    /// Bundle identifier for JIT.
+    public let bundleIdentifier: String?
+
+    public init(
+        id: UUID = UUID(),
+        action: Action,
+        packagePath: String? = nil,
+        bundleIdentifier: String? = nil
+    ) {
+        self.id = id
+        self.action = action
+        self.packagePath = packagePath
+        self.bundleIdentifier = bundleIdentifier
+    }
+}

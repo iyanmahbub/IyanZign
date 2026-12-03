@@ -1,0 +1,32 @@
+{
+  "name": "IyanZign Nightly",
+  "identifier": "com.iyanzign.app",
+  "sourceURL": "https://iyanmahbub.github.io/IyanZign/feeds/apps-nightly.json",
+  "subtitle": "Optional nightly builds",
+  "description": "Nightly packages of IyanZign, published unsigned for testing only.",
+  "iconURL": "https://iyanmahbub.github.io/IyanZign/website/assets/logo.svg",
+  "tintColor": "38BDF8",
+  "apps": [
+    {
+      "name": "IyanZign",
+      "identifier": "com.iyanzign.app",
+      "bundleIdentifier": "com.iyanzign.app",
+      "developerName": "IyanZign",
+      "subtitle": "Optional nightly builds",
+      "localizedDescription": "Unsigned nightly packages for testing. Install them beside a stable copy.",
+      "iconURL": "https://iyanmahbub.github.io/IyanZign/website/assets/logo.svg",
+      "tintColor": "38BDF8",
+      "category": "utilities",
+      "versions": []
+    }
+  ],
+  "versions": [],
+  "channels": {
+    "stable": [],
+    "rc": [],
+    "beta": [],
+    "alpha": [],
+    "nightly": [],
+    "dev": []
+  }
+}

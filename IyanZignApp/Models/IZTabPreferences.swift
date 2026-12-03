@@ -2,9 +2,10 @@
 //  IZTabPreferences.swift
 //  IyanZign
 //
-//  Which destinations the tab bar shows, and in what order. Five destinations are
-//  available and the user chooses; the bar always keeps at least two, because a
-//  tab view with one tab has no way to express a selection.
+//  Which destination the application opens on. The bar itself is fixed: iOS and
+//  iPadOS present Discover, Home, Library, Certificates, and Settings in that
+//  order on every device, so a screenshot, a support call, and a deep link all
+//  describe the same five places. Only the launch destination is a preference.
 //
 
 import Foundation
@@ -13,83 +14,34 @@ import Observation
 @MainActor
 @Observable
 final class IZTabPreferences {
-    /// Every destination in the order the bar renders them.
-    private(set) var order: [IZRoute]
-    /// Destinations the user hid.
-    private(set) var hidden: Set<IZRoute>
+    /// Every destination, in the order the bar and the macOS sidebar render it.
+    static let order: [IZRoute] = IZRoute.tabs
+
+    /// Destination selected after the app finishes launching.
+    var launchRoute: IZRoute {
+        didSet {
+            guard launchRoute.isTab else { return }
+            defaults.set(launchRoute.rawValue, forKey: Self.launchKey)
+        }
+    }
 
     private let defaults: UserDefaults
 
-    private static let orderKey = "IZTabOrder"
-    private static let hiddenKey = "IZTabHidden"
-    /// Fewest tabs the bar can show.
-    static let minimumVisible = 2
+    private static let launchKey = "IZLaunchDestination"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let storedOrder = defaults.stringArray(forKey: Self.orderKey) ?? []
-        let restored = storedOrder.compactMap(IZRoute.init(rawValue:)).filter(\.isTab)
-        let missing = IZRoute.tabs.filter { !restored.contains($0) }
-        self.order = restored + missing
-        self.hidden = Set(
-            (defaults.stringArray(forKey: Self.hiddenKey) ?? [])
-                .compactMap(IZRoute.init(rawValue:))
-                .filter(\.isTab)
-        )
-        // A stored list that hides everything is a corrupt list, not a choice.
-        if visibleRoutes.count < Self.minimumVisible {
-            self.hidden = []
-        }
+        let stored = defaults.string(forKey: Self.launchKey).flatMap(IZRoute.init(rawValue:))
+        self.launchRoute = stored?.isTab == true ? stored ?? .home : .home
     }
 
-    /// Destinations the bar shows, in order.
+    /// Destinations the bar shows, in order. The list is never empty.
     var visibleRoutes: [IZRoute] {
-        order.filter { !hidden.contains($0) }
+        Self.order
     }
 
-    /// Whether every destination is visible.
-    var showsEverything: Bool {
-        hidden.isEmpty
-    }
-
-    /// Whether the bar shows `route`.
+    /// Whether `route` appears in the bar.
     func isVisible(_ route: IZRoute) -> Bool {
-        !hidden.contains(route)
-    }
-
-    /// Whether hiding `route` would leave too few tabs.
-    func canHide(_ route: IZRoute) -> Bool {
-        hidden.contains(route) || visibleRoutes.count > Self.minimumVisible
-    }
-
-    /// Show or hide `route`.
-    func setVisible(_ visible: Bool, for route: IZRoute) {
-        guard route.isTab else { return }
-        if visible {
-            hidden.remove(route)
-        } else if canHide(route) {
-            hidden.insert(route)
-        }
-        persist()
-    }
-
-    /// Move destinations inside the list of every destination.
-    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        order.move(fromOffsets: source, toOffset: destination)
-        persist()
-    }
-
-    /// Restore the default order and show every destination.
-    func reset() {
-        order = IZRoute.tabs
-        hidden = []
-        persist()
-    }
-
-    // MARK: - Private
-
-    private func persist() {
-        defaults.set(order.map(\.rawValue), forKey: Self.orderKey)
-        defaults.set(hidden.map(\.rawValue).sorted(), forKey: Self.hiddenKey)
+        Self.order.contains(route)
     }
 }

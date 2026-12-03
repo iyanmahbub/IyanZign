@@ -23,6 +23,11 @@ extension IZAppModel {
             try copyItem(at: url, to: destination)
             signingQueue.append(IZSigningQueueItem(packageURL: destination))
             statusMessage = "Queued \(destination.lastPathComponent)."
+            recordActivity(
+                kind: .importFile,
+                title: "Imported \(destination.lastPathComponent)",
+                detail: "Added to the signing tray"
+            )
             route = .library
         } catch {
             statusMessage = IZDiagnostics.describe(error)
@@ -89,6 +94,11 @@ extension IZAppModel {
                 let destination = uniqueInjectionURL(for: url.lastPathComponent)
                 try copyItem(at: url, to: destination)
                 statusMessage = "Added \(destination.lastPathComponent) to the injection vault."
+                recordActivity(
+                    kind: .importFile,
+                    title: "Added \(destination.lastPathComponent)",
+                    detail: "Injection vault"
+                )
             } catch {
                 statusMessage = IZDiagnostics.describe(error)
             }
@@ -145,7 +155,7 @@ extension IZAppModel {
         isBusy = true
         defer { isBusy = false }
         let profileFacts = try? IZCredentialVault.describe(profile: profileData)
-        for index in signingQueue.indices {
+        for index in signingQueue.indices where signingQueue[index].stage != .ready {
             await runQueueItem(
                 at: index,
                 identity: identity,
@@ -177,13 +187,29 @@ extension IZAppModel {
         profileData: Data,
         profileFacts: IZProvisioningSummary?
     ) async {
-        signingQueue[index].stage = .signing
-        signingQueue[index].progress = 0.2
-        signingQueue[index].detail = "Signing"
+        IZOperationActivityCenter.shared.start(
+            operationID: signingQueue[index].id.uuidString,
+            operation: "Sign",
+            subject: signingQueue[index].packageURL.lastPathComponent,
+            stage: "Preparing"
+        )
+        IZOperationActivityCenter.shared.update(progress: 0.05, stage: "Preparing")
+        signingQueue[index].stage = .queued
+        signingQueue[index].progress = 0.05
+        signingQueue[index].detail = "Preparing"
+        let sourceSize = (try? signingQueue[index].packageURL
+            .resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         let output = IZAppPaths.downloadsDirectory
             .appendingPathComponent("signed-\(UUID().uuidString)")
             .appendingPathExtension("ipa")
         do {
+            try IZStorageBudget(
+                at: IZAppPaths.downloadsDirectory,
+                requiredBytes: IZStorageBudget.reservation(forPackageBytes: sourceSize)
+            ).validate()
+            signingQueue[index].stage = .signing
+            signingQueue[index].progress = 0.2
+            signingQueue[index].detail = "Signing"
             let preflight = try await IZPackagePreflight().apply(
                 package: signingQueue[index].packageURL,
                 configuration: signingQueue[index].configuration
@@ -210,10 +236,27 @@ extension IZAppModel {
             signingQueue[index].progress = 1
             signingQueue[index].detail = "Installed"
             statusMessage = "Signed and installed \(app.displayName)."
+            recordActivity(
+                kind: .sign,
+                title: "Signed \(app.displayName)",
+                detail: report.bundleIdentifier
+            )
+            recordActivity(
+                kind: .install,
+                title: "Installed \(app.displayName)",
+                detail: "\(report.signedBinaries) binaries · \(report.signedSlices) slices"
+            )
         } catch {
+            IZOperationActivityCenter.shared.finish(stage: "Failed", failed: true)
             signingQueue[index].stage = .failed
             signingQueue[index].detail = IZDiagnostics.describe(error)
             statusMessage = signingQueue[index].detail
+            recordActivity(
+                kind: .failure,
+                title: "Signing failed",
+                detail: signingQueue[index].detail,
+                succeeded: false
+            )
         }
     }
 
@@ -235,13 +278,17 @@ extension IZAppModel {
                 output: output
             )
         }
+        let policy = IZRevocationPolicy(
+            rawValue: UserDefaults.standard.string(forKey: "IZRevocationPolicy") ?? ""
+        ) ?? .warn
         let request = IZPackageSignRequest(
             packageURL: preflight.packageURL,
             outputURL: output,
             identity: identity,
             profileData: profileData,
             entitlementsOverride: preflight.entitlementsOverride,
-            verifyRevocation: true
+            verifyRevocation: true,
+            revocationPolicy: policy
         )
         return try await signer.sign(request)
     }

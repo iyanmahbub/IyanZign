@@ -34,6 +34,13 @@ struct IZCertificatesView: View {
         Form {
             Section {
                 NavigationLink {
+                    AppleAccountVaultView()
+                        .environment(credentials)
+                        .environment(model)
+                } label: {
+                    Label("Apple account vault", systemImage: "person.crop.circle.badge.key")
+                }
+                NavigationLink {
                     WalletCertificateCardView()
                         .environment(credentials)
                         .environment(model)
@@ -43,6 +50,9 @@ struct IZCertificatesView: View {
             }
             certificateSection
             profileSection
+            validationSection
+            identitySection
+            deviceSection
             actionsSection
         }
         .navigationTitle("Certificates")
@@ -145,6 +155,68 @@ struct IZCertificatesView: View {
                     Label("No profile", systemImage: "doc.badge.gearshape")
                 } description: {
                     Text("Import a `.mobileprovision` file to check the team, devices, and expiry.")
+                }
+            }
+        }
+    }
+
+    private var validationSection: some View {
+        Section("Signing readiness") {
+            if credentials.pairIssues.isEmpty {
+                Label("Certificate and profile can sign together", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(.green)
+            } else {
+                ForEach(credentials.pairIssues) { issue in
+                    Label(issue.message, systemImage: issue.severity == .blocker
+                        ? "xmark.octagon.fill"
+                        : "exclamationmark.triangle.fill")
+                        .foregroundStyle(issue.severity == .blocker ? .red : .orange)
+                        .font(.footnote)
+                }
+            }
+            Button("Validate certificate and profile") {
+                _ = credentials.validatePair()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var identitySection: some View {
+        if !credentials.identityCertificates.isEmpty {
+            Section("Identity chain") {
+                ForEach(Array(credentials.identityCertificates.enumerated()), id: \.offset) {
+                    index, certificate in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(certificate.commonName)
+                            .font(.subheadline.weight(index == 0 ? .semibold : .regular))
+                        HStack {
+                            Text(certificate.organizationalUnit ?? "No team")
+                            Spacer()
+                            Text(certificate.isExpired ? "Expired" : "Valid until "
+                                + certificate.notAfter.formatted(date: .abbreviated, time: .omitted))
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        Text(certificate.serialNumber)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var deviceSection: some View {
+        if !credentials.provisionedDevices.isEmpty {
+            Section("Provisioned devices (\(credentials.provisionedDevices.count))") {
+                ForEach(credentials.provisionedDevices, id: \.self) { device in
+                    Text(device)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
                 }
             }
         }

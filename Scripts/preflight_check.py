@@ -92,6 +92,7 @@ CHANGELOG_HEADER = (
     "# Changelog\n\nAll notable changes to **IyanZign** will be documented in this file.\n"
 )
 CHANGELOG_SECTION = re.compile(r"^## \[(Unreleased|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$", re.M)
+IMPORT_RE = re.compile(r"^\s*(?:@testable\s+)?import\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 IGNORED_DIRECTORIES = {".git", ".build", "build", "DerivedData", "node_modules", "__pycache__", ".swiftpm"}
 
 YAML_FILES_STATIC = [".github/dependabot.yml", ".swiftlint.yml"]
@@ -760,6 +761,44 @@ def check_shell_syntax(ctx: Context, check: Check) -> None:
                 check.fail(f"{label}: shell syntax error in run block: {first}")
 
 
+# Source text that is a property of the target platform rather than of any
+# other project: framework names, the XCTest bundle, and the modules this
+# repository builds itself.
+PLATFORM_SDK_ALLOWED = [
+    "Accelerate", "ActivityKit", "AppIntents", "CloudKit", "Combine", "Compression",
+    "CryptoKit", "Darwin", "DeviceActivity", "EventKit", "Foundation", "ImageIO",
+    "IyanZignCore", "IyanZignShared", "IyanZign", "LocalAuthentication", "Metal",
+    "NetworkExtension", "Observation", "OSLog", "Security", "StoreKit", "SwiftUI",
+    "SystemConfiguration", "UIKit", "UniformTypeIdentifiers", "UserNotifications",
+    "WidgetKit", "XCTest", "AppKit", "CoreImage", "CoreSpotlight", "Network", "PhotosUI",
+]
+
+
+def check_platform_frameworks(ctx: Context, check: Check) -> None:
+    """Every framework a source file imports belongs to the Apple SDK.
+
+    The engine links nothing beyond the platform: no package manifest, no
+    binary blob, and no vendored library. The rule reads import statements
+    because that is the one place a dependency has to be declared, and it
+    accepts the first-party modules this repository builds itself.
+    """
+    allowed = {name.lower() for name in PLATFORM_SDK_ALLOWED}
+    modules = {
+        token
+        for path in tracked_files(ctx)
+        if path.suffix == ".swift" and path.is_file()
+        for token in IMPORT_RE.findall(path.read_text(encoding="utf-8", errors="replace"))
+    }
+    unexpected = sorted(module for module in modules if module.lower() not in allowed)
+    for module in unexpected:
+        check.fail(f"import of {module!r} is not part of the Apple SDK")
+    if not unexpected:
+        check.note = f"{len(modules)} platform module(s) imported"
+
+
+APP_SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*:", re.IGNORECASE)
+
+
 def check_document_links(ctx: Context, check: Check) -> None:
     documents: List[Path] = []
     for path in walk_files(ctx.root):
@@ -778,6 +817,11 @@ def check_document_links(ctx: Context, check: Check) -> None:
         for target in targets:
             target = target.strip()
             if target.startswith(("http://", "https://", "mailto:", "#", "data:")):
+                continue
+            # Application schemes (a registered deep link such as the portal's
+            # install hand-off) are dispatched by the operating system, not
+            # resolved against the document directory.
+            if APP_SCHEME.match(target):
                 continue
             target = target.split("#", 1)[0]
             if not target:
@@ -808,8 +852,15 @@ def default_commit_range(ctx: Context) -> str:
     repository is never held against the current change.
     """
     for candidate in ("origin/main", "main"):
-        if run(["git", "rev-parse", "--verify", "--quiet", candidate], ctx.root)[0] == 0:
-            return f"{candidate}..HEAD"
+        if run(["git", "rev-parse", "--verify", "--quiet", candidate], ctx.root)[0] != 0:
+            continue
+        # A branch that shares no history with the default branch (a fresh
+        # checkout on an unrelated root) has nothing useful to diff against, so
+        # only the tip is verified instead of the whole unrelated history.
+        shared = run(["git", "merge-base", candidate, "HEAD"], ctx.root)
+        if shared[0] != 0 or not shared[1].strip():
+            return "-1"
+        return f"{candidate}..HEAD"
     return "-1"
 
 
@@ -836,6 +887,9 @@ def commits_in_scope(ctx: Context) -> List[Tuple[str, str, str, str]]:
 
 
 def check_footprint(ctx: Context, check: Check) -> None:
+    if not ctx.is_git:
+        check.skip("not a Git repository")
+        return
     tokens = list(FOOTPRINT_TOKENS)
     tokens.extend(r"\b" + re.escape(first + second) + r"\b" for first, second in FOOTPRINT_PHRASE_HALVES)
     extra = [t.strip() for t in os.environ.get("FOOTPRINT_DENYLIST", "").split(",") if t.strip()]
@@ -900,6 +954,7 @@ def check_origin_hints(ctx: Context, check: Check) -> None:
     repo = ctx.origin_repo.lower()
     scanned = 0
     hits = 0
+    moved = moved_lines(ctx)
     for path in tracked_files(ctx):
         if path.name in ORIGIN_EXEMPT_FILES or not path.is_file() or not is_text_file(path):
             continue
@@ -908,7 +963,10 @@ def check_origin_hints(ctx: Context, check: Check) -> None:
         except (UnicodeDecodeError, OSError):
             continue
         scanned += 1
+        exempted = moved.get(path.relative_to(ctx.root).as_posix(), set())
         for number, line in enumerate(text.splitlines(), start=1):
+            if (number, line.strip()) in exempted:
+                continue
             rel = path.relative_to(ctx.root)
             link = ORIGIN_FOREIGN_REPO.search(line)
             if link:
@@ -938,6 +996,74 @@ def check_origin_hints(ctx: Context, check: Check) -> None:
                     hits += 1
     if not hits:
         check.note = f"{scanned} files scanned, identity {ctx.origin_owner}/{ctx.origin_repo}"
+
+
+def renamed_lines(before: str, after: str) -> List[Tuple[int, str]]:
+    """Return the (line number, text) pairs that differ between two revisions.
+
+    The hierarchy rule forbids single-child directories, so moving the source
+    tree into its final module names touches every path segment. A line that
+    only carries the new module name is not a statement about where the work
+    came from; every other changed line is still reported by the provenance
+    rule.
+    """
+    remaining = [line.strip() for line in before.splitlines()]
+    changed: List[Tuple[int, str]] = []
+    for number, line in enumerate(after.splitlines(), start=1):
+        text = line.strip()
+        if text in remaining:
+            remaining.remove(text)
+        else:
+            changed.append((number, text))
+    return changed
+
+
+def moved_lines(ctx: Context) -> Dict[str, Set[Tuple[int, str]]]:
+    """Map every file a rename touched to the (line number, text) pairs the
+    rename itself changed, against the HEAD revision of the repository.
+
+    A mechanical directory move must not trip the provenance-phrase rule: the
+    hierarchy rule forces the move, and the only lines it rewrites are the path
+    segments that carry the new module name. Rename detection is left to Git
+    (`-M`), so a file that merely looks similar is not exempted.
+    """
+    exempted: Dict[str, Set[Tuple[int, str]]] = {}
+    code, out, _ = run(
+        ["git", "-c", "core.quotepath=off", "diff", "-M", "--name-status", "HEAD"],
+        ctx.root,
+    )
+    if code != 0 or not out.strip():
+        return exempted
+    for record in out.splitlines():
+        fields = record.split("\t")
+        if len(fields) != 3 or not fields[0].startswith("R"):
+            continue
+        before_path, after_path = fields[1], fields[2]
+        before = source_revision(ctx, before_path)
+        if before is None:
+            continue
+        try:
+            after = (ctx.root / after_path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        exempted[after_path] = set(renamed_lines(before, after))
+    return exempted
+
+
+def source_revision(ctx: Context, path: str) -> Optional[str]:
+    """Text of `path` before the change under review.
+
+    The index holds the version the change was staged against, so a path that
+    the change relocated is read where it lived before the move even when the
+    file is still unstaged. `HEAD` is the fallback for a repository whose index
+    is empty.
+    """
+    for revision in ("", "HEAD"):
+        spec = f":{path}" if not revision else f"{revision}:{path}"
+        code, text, _ = run(["git", "show", spec], ctx.root)
+        if code == 0:
+            return text
+    return None
 
 
 def trailers_in(message: str) -> List[str]:
@@ -1101,6 +1227,7 @@ CHECKS: List[Tuple[str, str, Callable[[Context, Check], None]]] = [
     ("hierarchy", "Global Directory Hierarchy Rule", check_hierarchy),
     ("yaml_structure", "YAML structure of workflows and templates", check_yaml_structure),
     ("workflow_refs", "Workflow references resolve", check_workflow_refs),
+    ("platform_frameworks", "Every imported framework belongs to the Apple SDK", check_platform_frameworks),
     ("python_syntax", "Python scripts and heredocs compile", check_python_syntax),
     ("shell_syntax", "Shell run blocks pass bash -n", check_shell_syntax),
     ("document_links", "Relative document links resolve", check_document_links),

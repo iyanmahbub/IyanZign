@@ -13,6 +13,8 @@ enum IZThemeChoice: String, CaseIterable, Identifiable, Sendable {
     case light
     case dark
     case oled
+    case tinted
+    case liquidGlass
 
     var id: String { rawValue }
 
@@ -22,6 +24,8 @@ enum IZThemeChoice: String, CaseIterable, Identifiable, Sendable {
         case .light: "Light"
         case .dark: "Dark"
         case .oled: "OLED Black"
+        case .tinted: "Tinted"
+        case .liquidGlass: "Liquid Glass"
         }
     }
 
@@ -29,7 +33,7 @@ enum IZThemeChoice: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .system: nil
         case .light: .light
-        case .dark, .oled: .dark
+        case .dark, .oled, .tinted, .liquidGlass: .dark
         }
     }
 }
@@ -53,7 +57,10 @@ struct ThemeAndIconPickerView: View {
                         Text($0.title).tag($0)
                     }
                 }
-                Text("OLED Black uses the darkest system appearance and true-black portal surfaces.")
+                Text(
+                    "OLED Black removes every trace of background light. Tinted uses a restrained "
+                        + "violet surface, and Liquid Glass layers native materials over a deep canvas."
+                )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -78,7 +85,13 @@ struct ThemeAndIconPickerView: View {
             }
             Section("Preview") {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(selection.wrappedValue == .oled ? Color.black : Color.primary.opacity(0.06))
+                    .fill(IZDesign.palette(for: selection.wrappedValue).canvas)
+                    .background(
+                        IZDesign.palette(for: selection.wrappedValue).usesGlass
+                            ? AnyShapeStyle(.ultraThinMaterial)
+                            : AnyShapeStyle(Color.primary.opacity(0.06)),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
                     .frame(height: 96)
                     .overlay {
                         Text(selection.wrappedValue.title)

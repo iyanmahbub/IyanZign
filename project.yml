@@ -136,6 +136,10 @@ targets:
         UISupportsDocumentBrowser: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: IyanZign reaches your Mac-backed provisioning service and local install relay.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         CFBundleURLTypes:
           - CFBundleURLName: com.iyanzign.app
             CFBundleURLSchemes:

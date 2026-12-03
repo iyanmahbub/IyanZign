@@ -216,6 +216,23 @@ public enum IZDER {
         return encode(tag: Universal.generalizedTime, content: Data(formatter.string(from: date).utf8))
     }
 
+    /// Decode a generalized time value, accepting fractional seconds.
+    public static func generalizedTime(from content: Data) -> Date? {
+        guard let text = String(data: content, encoding: .utf8) else {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in ["yyyyMMddHHmmss'Z'", "yyyyMMddHHmmss.SSS'Z'", "yyyyMMddHHmmssZ"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) {
+                return date
+            }
+        }
+        return nil
+    }
+
     /// Encode an explicit context-specific wrapper such as `[0] EXPLICIT`.
     public static func explicitContext(number: UInt8, element: Data) -> Data {
         encode(tag: 0xA0 | (number & 0x1F), content: element)

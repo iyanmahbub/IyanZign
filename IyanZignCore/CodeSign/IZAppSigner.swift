@@ -28,6 +28,8 @@ public struct IZPackageSignRequest: Sendable {
     public var weakTweakNames: Set<String>
     /// Whether the certificate is checked against Apple's responder.
     public var verifyRevocation: Bool
+    /// Policy applied to the responder result.
+    public var revocationPolicy: IZRevocationPolicy
     /// Digest algorithm used for the code directory.
     public var algorithm: IZDigest.Algorithm
 
@@ -40,6 +42,7 @@ public struct IZPackageSignRequest: Sendable {
         tweaks: [URL] = [],
         weakTweakNames: Set<String> = [],
         verifyRevocation: Bool = true,
+        revocationPolicy: IZRevocationPolicy = .block,
         algorithm: IZDigest.Algorithm = .sha256
     ) {
         self.packageURL = packageURL
@@ -50,6 +53,7 @@ public struct IZPackageSignRequest: Sendable {
         self.tweaks = tweaks
         self.weakTweakNames = weakTweakNames
         self.verifyRevocation = verifyRevocation
+        self.revocationPolicy = revocationPolicy
         self.algorithm = algorithm
     }
 }
@@ -99,13 +103,17 @@ public actor IZAppSigner {
         let profile = try IZProvisioningProfile(data: request.profileData)
         try validate(profile: profile, facts: facts, identity: request.identity)
 
-        var revocation = IZOCSPStatus.State.unknown
+        // A responder that cannot answer leaves the state unchecked rather than
+        // failing the job; only an observed revocation is actionable.
+        var revocation = IZOCSPStatus.State.unchecked
         if request.verifyRevocation {
-            let status = try await ocsp.check(identity: request.identity)
-            guard status.allowsSigning else {
-                throw IZError.authentication("the signing certificate is \(status.state.rawValue)")
+            let status = try? await ocsp.check(identity: request.identity)
+            if let status {
+                guard status.allowsSigning(policy: request.revocationPolicy) else {
+                    throw IZError.authentication("the signing certificate is \(status.state.rawValue)")
+                }
+                revocation = status.state
             }
-            revocation = status.state
         }
 
         let entitlements = request.entitlementsOverride ?? profile.entitlementsPlist
@@ -114,10 +122,10 @@ public actor IZAppSigner {
             into: bundle,
             weakLibraryNames: request.weakTweakNames
         )
-        try request.profileData.write(
-            to: bundle.appendingPathComponent("embedded.mobileprovision"),
-            options: .atomic
-        )
+        // The profile is part of the bundle the signature seals: it must land
+        // before `CodeResources` is written, otherwise the sealed resource list
+        // describes a bundle that no longer matches what ships in the package.
+        try embed(profile: request.profileData, in: payload.bundle)
         let counters = try signBundle(
             at: bundle,
             facts: facts,
@@ -126,7 +134,7 @@ public actor IZAppSigner {
             algorithm: request.algorithm,
             adHoc: false
         )
-        let packageBytes = try repack(root: payload.root, to: request.outputURL)
+        let packageBytes = try repack(payload: payload, to: request.outputURL)
         return IZPackageSignReport(
             bundleIdentifier: facts.bundleIdentifier,
             version: facts.version,
@@ -159,7 +167,7 @@ public actor IZAppSigner {
             algorithm: .sha256,
             adHoc: true
         )
-        let packageBytes = try repack(root: payload.root, to: output)
+        let packageBytes = try repack(payload: payload, to: output)
         return IZPackageSignReport(
             bundleIdentifier: facts.bundleIdentifier,
             version: facts.version,
@@ -176,6 +184,15 @@ public actor IZAppSigner {
 
     // MARK: - Steps
 
+    /// Copy the profile beside the bundle's identifiers directory, which is
+    /// where a provisioned application keeps `embedded.mobileprovision`.
+    private func embed(profile: Data, in bundle: URL) throws {
+        try profile.write(
+            to: bundle.appendingPathComponent("embedded.mobileprovision"),
+            options: .atomic
+        )
+    }
+
     private struct Counters {
         var binaries = 0
         var slices = 0
@@ -184,6 +201,7 @@ public actor IZAppSigner {
     private struct BinaryTarget {
         let url: URL
         let isMain: Bool
+        let entitlements: Data?
     }
 
     private func makeWorkingDirectory() throws -> URL {
@@ -198,7 +216,11 @@ public actor IZAppSigner {
     }
 
     private struct Unpacked {
+        /// Directory that holds `Payload` and any sibling metadata.
         let root: URL
+        /// `Payload` directory of the package.
+        let payload: URL
+        /// Application bundle inside `Payload`.
         let bundle: URL
     }
 
@@ -215,14 +237,21 @@ public actor IZAppSigner {
         guard fileManager.fileExists(atPath: payload.path) else {
             throw IZError.signing("package has no Payload directory")
         }
-        let entries = try fileManager.contentsOfDirectory(at: payload, includingPropertiesForKeys: nil)
-        guard let bundle = entries.first(where: { $0.pathExtension == "app" }) else {
-            throw IZError.signing("package has no application bundle")
+        let entries = try fileManager.contentsOfDirectory(
+            at: payload,
+            includingPropertiesForKeys: [.isDirectoryKey]
+        )
+        let bundles = entries.filter { $0.pathExtension == "app" }
+        guard bundles.count == 1, let bundle = bundles.first else {
+            throw IZError.signing("package must carry exactly one application bundle")
         }
-        guard entries.count == 1 else {
-            throw IZError.signing("package holds \(entries.count) payload entries; exactly one is allowed")
-        }
-        return Unpacked(root: extracted, bundle: payload.appendingPathComponent(bundle.lastPathComponent))
+        // A `.ipa` may also carry `SwiftSupport`, `Symbols`, or a `Watch` folder
+        // beside `Payload`; the bundle is the only entry this engine signs.
+        return Unpacked(
+            root: extracted,
+            payload: payload,
+            bundle: payload.appendingPathComponent(bundle.lastPathComponent)
+        )
     }
 
     private func validate(
@@ -247,15 +276,13 @@ public actor IZAppSigner {
     }
 
     private func binaryTargets(in bundle: URL, facts: IZBundleFacts) throws -> [BinaryTarget] {
-        var targets = [BinaryTarget(url: bundle.appendingPathComponent(facts.executable), isMain: true)]
-        let frameworks = bundle.appendingPathComponent(IZTweakInjector.frameworksDirectory)
-        if fileManager.fileExists(atPath: frameworks.path) {
-            let entries = try fileManager.contentsOfDirectory(at: frameworks, includingPropertiesForKeys: nil)
-            for entry in entries where entry.pathExtension == "dylib" {
-                targets.append(BinaryTarget(url: entry, isMain: false))
-            }
-        }
-        return targets
+        [
+            BinaryTarget(
+                url: bundle.appendingPathComponent(facts.executable),
+                isMain: true,
+                entitlements: nil
+            )
+        ]
     }
 
     private func signBundle(
@@ -267,22 +294,152 @@ public actor IZAppSigner {
         adHoc: Bool
     ) throws -> Counters {
         var counters = Counters()
+        try removeStaleSignature(in: bundle)
+        try signNestedCode(in: bundle, identity: identity, algorithm: algorithm, adHoc: adHoc, into: &counters)
         for target in try binaryTargets(in: bundle, facts: facts) {
             let identifier = target.isMain
                 ? facts.bundleIdentifier
                 : target.url.deletingPathExtension().lastPathComponent
+            let resourceDigest: Data?
+            if target.isMain {
+                let resources = try resourceSeal(
+                    bundle: bundle,
+                    executable: facts.executable,
+                    algorithm: algorithm
+                )
+                resourceDigest = IZDigest.hash(resources, algorithm: algorithm)
+            } else {
+                resourceDigest = nil
+            }
             counters.slices += try signBinary(
                 at: target.url,
                 identifier: identifier,
                 isMain: target.isMain,
                 identity: identity,
-                entitlements: target.isMain ? entitlements : nil,
+                entitlements: target.isMain ? entitlements : target.entitlements,
                 algorithm: algorithm,
-                adHoc: adHoc
+                adHoc: adHoc,
+                resourceDirectoryDigest: resourceDigest
             )
             counters.binaries += 1
         }
         return counters
+    }
+
+    /// Sign deepest first: dylibs, frameworks, extensions, then the enclosing
+    /// application. The `_CodeSignature` directories are removed first so a
+    /// previous certificate never remains in the resource seal.
+    private func signNestedCode(
+        in bundle: URL,
+        identity: IZCryptoIdentity?,
+        algorithm: IZDigest.Algorithm,
+        adHoc: Bool,
+        into counters: inout Counters
+    ) throws {
+        let codeRoots = ["Frameworks", "PlugIns", "Watch", "Extensions", "XPCServices"]
+        for rootName in codeRoots {
+            let root = bundle.appendingPathComponent(rootName, isDirectory: true)
+            guard fileManager.fileExists(atPath: root.path) else {
+                continue
+            }
+            let entries = try fileManager.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: nil
+            )
+            for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let ext = entry.pathExtension.lowercased()
+                if ext == "dylib" {
+                    counters.slices += try signBinary(
+                        at: entry,
+                        identifier: entry.deletingPathExtension().lastPathComponent,
+                        isMain: false,
+                        identity: identity,
+                        entitlements: nil,
+                        algorithm: algorithm,
+                        adHoc: adHoc,
+                        resourceDirectoryDigest: nil
+                    )
+                    counters.binaries += 1
+                    continue
+                }
+                guard ["framework", "appex", "app", "xpc"].contains(ext) else {
+                    continue
+                }
+                let infoURL = entry.appendingPathComponent("Info.plist")
+                guard let infoData = try? Data(contentsOf: infoURL),
+                      let info = try? PropertyListSerialization.propertyList(
+                          from: infoData,
+                          format: nil
+                      ) as? [String: Any],
+                      let executable = info["CFBundleExecutable"] as? String else {
+                    throw IZError.signing("nested code \(entry.lastPathComponent) has no executable")
+                }
+                let identifier = info["CFBundleIdentifier"] as? String
+                    ?? entry.deletingPathExtension().lastPathComponent
+                try removeStaleSignature(in: entry)
+                let nestedEntitlements = nestedEntitlements(in: entry)
+                try signNestedCode(
+                    in: entry,
+                    identity: identity,
+                    algorithm: algorithm,
+                    adHoc: adHoc,
+                    into: &counters
+                )
+                let executableURL = entry.appendingPathComponent(executable)
+                let resources = try resourceSeal(
+                    bundle: entry,
+                    executable: executable,
+                    algorithm: algorithm
+                )
+                counters.slices += try signBinary(
+                    at: executableURL,
+                    identifier: identifier,
+                    isMain: true,
+                    identity: identity,
+                    entitlements: nestedEntitlements,
+                    algorithm: algorithm,
+                    adHoc: adHoc,
+                    resourceDirectoryDigest: IZDigest.hash(resources, algorithm: algorithm)
+                )
+                counters.binaries += 1
+            }
+        }
+    }
+
+    private func resourceSeal(
+        bundle: URL,
+        executable: String,
+        algorithm: IZDigest.Algorithm
+    ) throws -> Data {
+        let resources = try IZCodeResources.build(
+            bundle: bundle,
+            executable: executable,
+            algorithm: algorithm
+        )
+        let directory = bundle.appendingPathComponent("_CodeSignature", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try resources.write(
+            to: directory.appendingPathComponent("CodeResources"),
+            options: .atomic
+        )
+        return resources
+    }
+
+    private func nestedEntitlements(in bundle: URL) -> Data? {
+        let profileURL = bundle.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: profileURL),
+              let profile = try? IZProvisioningProfile(data: data) else {
+            return nil
+        }
+        return profile.entitlementsPlist
+    }
+
+    private func removeStaleSignature(in bundle: URL) throws {
+        let directory = bundle.appendingPathComponent("_CodeSignature", isDirectory: true)
+        if fileManager.fileExists(atPath: directory.path) {
+            try fileManager.removeItem(at: directory)
+        }
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -293,14 +450,16 @@ public actor IZAppSigner {
         identity: IZCryptoIdentity?,
         entitlements: Data?,
         algorithm: IZDigest.Algorithm,
-        adHoc: Bool
+        adHoc: Bool,
+        resourceDirectoryDigest: Data?
     ) throws -> Int {
         let binary = try Data(contentsOf: url)
         let slices = try IZMachO.slices(in: binary)
         var rewritten: [(slice: IZMachOSlice, data: Data)] = []
         for slice in slices {
             let sliceBytes = binary.subdata(in: slice.offset..<(slice.offset + slice.length))
-            let padded = Self.padded(sliceBytes, alignment: IZMachO.signatureAlignment)
+            let clean = try IZMachO.strippingSignature(from: sliceBytes)
+            let padded = Self.padded(clean, alignment: IZMachO.signatureAlignment)
             let request = IZCodeDirectoryRequest(
                 identifier: identifier,
                 teamIdentifier: identity?.teamIdentifier,
@@ -313,9 +472,26 @@ public actor IZAppSigner {
                 request,
                 slice: padded,
                 codeLimit: padded.count,
-                flags: adHoc ? IZCodeDirectory.flagAdHoc : 0
+                flags: adHoc ? IZCodeDirectory.flagAdHoc : 0,
+                resourceDirectoryDigest: resourceDirectoryDigest
             )
-            var blobs: [IZCodeDirectory.Slot: Data] = [.codeDirectory: directory]
+            var blobs: [IZCodeDirectory.Slot: Data] = [
+                .codeDirectory: directory
+            ]
+            if let resourceDirectoryDigest {
+                let resources = try resourceSeal(
+                    bundle: url.deletingLastPathComponent(),
+                    executable: url.lastPathComponent,
+                    algorithm: algorithm
+                )
+                guard IZDigest.equals(
+                    IZDigest.hash(resources, algorithm: algorithm),
+                    resourceDirectoryDigest
+                ) else {
+                    throw IZError.signing("resource seal changed while the bundle was being signed")
+                }
+                blobs[.resourceDirectory] = resources
+            }
             if let entitlements {
                 blobs[.entitlements] = IZCodeDirectory.entitlements(entitlements)
                 blobs[.derEntitlements] = try IZCodeDirectory.derEntitlements(entitlements)
@@ -338,8 +514,10 @@ public actor IZAppSigner {
         return slices.count
     }
 
-    private func repack(root: URL, to output: URL) throws -> Int {
-        let archive = try IZArchive.archive(directoryAt: root)
+    /// Repack an unpacked package. Every entry beside `Payload` — symbols,
+    /// Swift support libraries, metadata — is written back unchanged.
+    private func repack(payload: Unpacked, to output: URL) throws -> Int {
+        let archive = try IZArchive.archive(directoryAt: payload.root)
         do {
             try fileManager.createDirectory(
                 at: output.deletingLastPathComponent(),

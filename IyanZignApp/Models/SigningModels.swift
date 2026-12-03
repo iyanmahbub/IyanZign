@@ -109,9 +109,15 @@ struct IZStoredCredentials: Codable, Sendable, Equatable {
     var certificatePassword: String
     /// Provisioning profile, when one has been imported.
     var provisioningProfile: Data?
+    /// Leaf certificate issued through the developer portal.
+    var issuedCertificate: Data? = nil
+    /// Chain that accompanies an issued certificate.
+    var issuedCertificateChain: [Data] = []
+    /// Keychain tag of the private key that pairs with the issued certificate.
+    var issuedPrivateKeyTag: String? = nil
 
-    /// Whether an archive is present.
+    /// Whether any signing certificate is present.
     var hasCertificate: Bool {
-        !certificateArchive.isEmpty
+        !certificateArchive.isEmpty || issuedCertificate != nil
     }
 }

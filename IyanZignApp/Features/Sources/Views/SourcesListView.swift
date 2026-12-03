@@ -76,7 +76,7 @@ struct IZSourcesView: View {
                 .disabled(catalog.isBusy)
             }
         }
-        .navigationTitle("Sources")
+        .navigationTitle("Catalog & Sources")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -155,11 +155,11 @@ struct IZSourcesView: View {
     }
 
     private var visibleSources: [IZSavedSource] {
-        catalog.sources.filter { !$0.isHidden }
+        catalog.prioritizedSources.filter { !$0.isHidden }
     }
 
     private var hiddenSources: [IZSavedSource] {
-        catalog.sources.filter(\.isHidden)
+        catalog.prioritizedSources.filter(\.isHidden)
     }
 
     private func row(for source: IZSavedSource) -> some View {
@@ -177,6 +177,12 @@ struct IZSourcesView: View {
         let health = catalog.health(for: source)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
+                if source.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.yellow)
+                        .accessibilityLabel("Pinned")
+                }
                 Text(source.name)
                     .font(.subheadline.weight(.medium))
                 Spacer(minLength: 6)
@@ -206,6 +212,24 @@ struct IZSourcesView: View {
                 source.isHidden ? "Show source" : "Hide source",
                 systemImage: source.isHidden ? "eye" : "eye.slash"
             )
+        }
+        Button {
+            catalog.setFavorite(!source.isFavorite, for: source)
+            catalog.statusMessage = source.isFavorite
+                ? "\(source.name) is no longer pinned."
+                : "\(source.name) is pinned to the top."
+        } label: {
+            Label(
+                source.isFavorite ? "Unpin source" : "Pin to top",
+                systemImage: source.isFavorite ? "star.slash" : "star"
+            )
+        }
+        Button {
+            Task {
+                await catalog.retry(source)
+            }
+        } label: {
+            Label("Retry source", systemImage: "arrow.clockwise")
         }
         Button {
             IZPasteboard.copy(source.url.absoluteString)

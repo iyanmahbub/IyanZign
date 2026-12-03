@@ -36,6 +36,9 @@ struct ReleaseChannelSettingsView: View {
                 if let packageURL = coordinator.latestPackageURL {
                     Link("Download latest package", destination: packageURL)
                 }
+                if let channel = coordinator.latestChannel {
+                    LabeledContent("Published on", value: channel.capitalized)
+                }
             }
 
             Section("Automation") {
@@ -54,6 +57,19 @@ struct ReleaseChannelSettingsView: View {
                     Task {
                         await coordinator.checkForUpdates()
                     }
+                }
+                if coordinator.latestPackageURL != nil {
+                    Button("Download and verify the latest package") {
+                        Task {
+                            await coordinator.downloadAndVerifyLatestPackage()
+                        }
+                    }
+                }
+                if let size = coordinator.latestSize, size > 0 {
+                    LabeledContent("Package size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                }
+                if let minimum = coordinator.latestMinimumOS {
+                    LabeledContent("Minimum OS", value: minimum)
                 }
             }
 

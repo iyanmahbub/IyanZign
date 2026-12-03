@@ -64,7 +64,8 @@ public enum IZSourceFeedDecoder {
             permissions: details.isEmpty ? permissions(object) : details.map(\.name),
             summary: text(object["description"]) ?? text(object["localizedDescription"]),
             source: source,
-            permissionDetails: details
+            permissionDetails: details,
+            minimumOSVersion: text(object["minOSVersion"]) ?? text(object["minimumOSVersion"])
         )
     }
 
@@ -94,7 +95,12 @@ public enum IZSourceFeedDecoder {
             downloadURL: downloadURL,
             sizeInBytes: integer(object["size"]) ?? integer(object["downloadSize"]),
             minimumOSVersion: text(object["minOSVersion"]) ?? text(object["minimumOSVersion"]),
-            notes: text(object["localizedDescription"]) ?? text(object["versionDescription"])
+            notes: text(object["localizedDescription"]) ?? text(object["versionDescription"]),
+            buildVersion: text(object["buildVersion"]) ?? text(object["build"]) ?? text(object["version"]),
+            targetBundleIdentifier: text(object["targetBundleIdentifier"])
+                ?? text(object["bundleIdentifier"])
+                ?? text(object["bundleID"]),
+            sha256: text(object["sha256"])
         )
     }
 

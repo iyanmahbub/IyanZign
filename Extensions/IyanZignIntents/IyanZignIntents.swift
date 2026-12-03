@@ -26,6 +26,11 @@ struct IZPackageSignIntent: AppIntent {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw IZIntentFailure.missingPackage
         }
+        guard IZAppGroupStore.enqueue(
+            IZPendingIntent(action: .sign, packagePath: url.path)
+        ) else {
+            throw IZIntentFailure.queueUnavailable
+        }
         return .result(dialog: "Queued \(url.lastPathComponent) for signing.")
     }
 }
@@ -45,7 +50,12 @@ struct IZEnableJITIntent: AppIntent {
             device: IZJITDevice(udid: "current", name: "Paired device"),
             bundleIdentifier: bundleIdentifier
         )
-        return .result(dialog: "Prepared just-in-time compilation for \(target.bundleIdentifier).")
+        guard IZAppGroupStore.enqueue(
+            IZPendingIntent(action: .enableJIT, bundleIdentifier: target.bundleIdentifier)
+        ) else {
+            throw IZIntentFailure.queueUnavailable
+        }
+        return .result(dialog: "Queued just-in-time compilation for \(target.bundleIdentifier).")
     }
 }
 
@@ -98,11 +108,14 @@ struct IZShortcuts: AppShortcutsProvider {
 
 enum IZIntentFailure: Error, CustomLocalizedStringResourceConvertible {
     case missingPackage
+    case queueUnavailable
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .missingPackage:
             return "The package is not in the shared container."
+        case .queueUnavailable:
+            return "The shared container is unavailable. Open IyanZign once and try again."
         }
     }
 }

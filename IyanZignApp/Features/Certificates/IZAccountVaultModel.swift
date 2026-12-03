@@ -56,6 +56,7 @@ final class IZAccountVaultModel {
     private static let storageKey = "IZAppleAccountSlots"
     private static let activeKey = "IZAppleAccountActiveSlot"
     private static let keychainService = "com.iyanzign.accounts"
+    private static let sessionService = "com.iyanzign.sessions"
 
     private(set) var slots: [IZAppleAccountSlot] = []
     var activeSlotID: UUID? {
@@ -104,9 +105,67 @@ final class IZAccountVaultModel {
         statusMessage = "Added \(slot.label)."
     }
 
+    /// Password for an authentication attempt; never exposed to the interface.
+    func password(for slot: IZAppleAccountSlot) -> String? {
+        Self.loadPassword(account: slot.id.uuidString)
+    }
+
+    /// Save the authenticated session and mark the account verified.
+    func storeSession(_ session: IZAppleSession, for slot: IZAppleAccountSlot) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(session) else {
+            return
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.sessionService,
+            kSecAttrAccount as String: slot.id.uuidString,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            kSecValueData as String: data
+        ]
+        SecItemDelete(query as CFDictionary)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            statusMessage = "The session could not be saved (status \(status))."
+            return
+        }
+        guard let index = slots.firstIndex(where: { $0.id == slot.id }) else {
+            return
+        }
+        slots[index].isVerified = true
+        persist()
+        statusMessage = "\(slots[index].label) is signed in."
+    }
+
+    /// Load a saved session for an account.
+    func session(for slot: IZAppleAccountSlot) -> IZAppleSession? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.sessionService,
+            kSecAttrAccount as String: slot.id.uuidString,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(IZAppleSession.self, from: data)
+    }
+
     /// Remove a slot and its isolated Keychain item.
     func remove(_ slot: IZAppleAccountSlot) {
         Self.deletePassword(account: slot.id.uuidString)
+        let sessionQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.sessionService,
+            kSecAttrAccount as String: slot.id.uuidString
+        ]
+        SecItemDelete(sessionQuery as CFDictionary)
         slots.removeAll { $0.id == slot.id }
         if activeSlotID == slot.id {
             activeSlotID = slots.first?.id
@@ -194,6 +253,22 @@ final class IZAccountVaultModel {
         guard status == errSecSuccess else {
             throw IZError.io("the account vault refused the password (status \(status))")
         }
+    }
+
+    private static func loadPassword(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func deletePassword(account: String) {

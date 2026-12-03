@@ -114,6 +114,36 @@ public enum IZMachO {
         return nil
     }
 
+    /// Remove the previous signature payload and clear the command that points
+    /// at it, so a re-signature does not sign bytes that belong to an older
+    /// certificate. The code directory is rebuilt over the cleaned slice.
+    public static func strippingSignature(from slice: Data) throws -> Data {
+        guard let slot = try signatureSlot(in: slice), slot.dataSize > 0 else {
+            return slice
+        }
+        guard slot.dataOffset > 0, slot.dataOffset + slot.dataSize <= slice.count else {
+            throw IZError.signing("existing code signature lies outside the slice")
+        }
+        var output = slice
+        let signatureEnd = slot.dataOffset + slot.dataSize
+        if signatureEnd == slice.count {
+            output = slice.prefix(slot.dataOffset)
+        } else {
+            output.replaceSubrange(
+                slot.dataOffset..<signatureEnd,
+                with: Data(repeating: 0, count: slot.dataSize)
+            )
+        }
+        try patchSignatureCommand(
+            in: &output,
+            commandOffset: slot.commandOffset,
+            dataOffset: 0,
+            dataSize: 0
+        )
+        try growLinkEdit(in: &output, to: output.count)
+        return output
+    }
+
     /// Append a signature blob and rewrite the command that points at it.
     public static func embedding(_ signature: Data, in slice: Data) throws -> Data {
         guard !signature.isEmpty else {
@@ -133,6 +163,52 @@ public enum IZMachO {
             dataSize: signature.count
         )
         try growLinkEdit(in: &output, to: output.count)
+        return output
+    }
+
+    /// Whether the code signature command exists but does not describe a blob.
+    ///
+    /// A placeholder command is the one state a signer must not treat as an
+    /// existing signature: there is nothing to strip, and the command still has
+    /// to be filled in after the code directory is built.
+    public static func hasPlaceholderSignature(in slice: Data) throws -> Bool {
+        guard let slot = try signatureSlot(in: slice) else {
+            return false
+        }
+        return slot.dataSize == 0 || slot.dataOffset == 0
+    }
+
+    /// Append a code signature command when the image has none.
+    ///
+    /// Images built by some packers carry no command at all. The command is
+    /// sixteen bytes and is written into the header padding in front of the
+    /// first section, the same region a library load command uses, so no
+    /// existing offset moves.
+    public static func addingSignatureCommand(to slice: Data) throws -> Data {
+        if try signatureSlot(in: slice) != nil {
+            return slice
+        }
+        let layout = try loadCommandLayout(in: slice)
+        let commandLength = 16
+        guard layout.firstSectionOffset - layout.commandsEnd >= commandLength else {
+            throw IZError.signing("image has no header padding for a signature command")
+        }
+        var command = IZBinaryWriter()
+        command.append(UInt32(codeSignatureCommand))
+        command.append(UInt32(commandLength))
+        command.append(UInt32(0))
+        command.append(UInt32(0))
+        var output = slice
+        output.replaceSubrange(
+            layout.commandsEnd..<(layout.commandsEnd + commandLength),
+            with: command.data
+        )
+        var counter = IZBinaryWriter()
+        counter.append(UInt32(layout.commandCount + 1))
+        output.replaceSubrange(16..<20, with: counter.data)
+        counter = IZBinaryWriter()
+        counter.append(UInt32(layout.commandBytes + commandLength))
+        output.replaceSubrange(20..<24, with: counter.data)
         return output
     }
 

@@ -65,8 +65,8 @@ struct WhatsNewSheetView: View {
             IZReleaseHighlight(
                 symbol: "globe",
                 title: "A richer release portal",
-                detail: "Browse 84 catalogs, follow the setup wizard, scan subscription QR codes, " +
-                    "and verify downloads in your browser."
+                detail: "Browse the curated catalogs, follow the install wizard, scan " +
+                    "subscription QR codes, and verify downloads in your browser."
             ),
             IZReleaseHighlight(
                 symbol: "lock.shield",

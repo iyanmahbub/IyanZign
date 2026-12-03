@@ -1,12 +1,14 @@
 /* IyanZign offline shell: cache-first for static assets, network-first for feeds. */
 "use strict";
 
-const CACHE = "iyanzign-portal-v1";
+const CACHE = "iyanzign-portal-v2";
 const SHELL = [
   "./",
   "index.html",
   "bootstrap.js",
   "portal.js",
+  "styles.css",
+  "ish-install.sh",
   "manifest.json",
   "assets/logo.svg",
   "assets/icon-192.png",
@@ -14,6 +16,7 @@ const SHELL = [
   "../feeds/apps.json",
   "../feeds/releases.json",
   "../feeds/catalogs.json",
+  "../feeds/apps-nightly.json",
   "../feeds/appcast.xml",
 ];
 const FEEDS = ["../feeds/apps.json", "../feeds/releases.json", "../feeds/catalogs.json", "../feeds/appcast.xml"]

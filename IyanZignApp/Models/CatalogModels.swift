@@ -12,7 +12,7 @@
 import Foundation
 
 /// One catalog source: the feed and the name it presented.
-public struct IZCatalogSource: Sendable, Equatable, Hashable, Identifiable {
+public struct IZCatalogSource: Sendable, Equatable, Hashable, Identifiable, Codable {
     /// Identifier of the feed.
     public let id: String
     /// Display name the feed gave itself.
@@ -28,7 +28,7 @@ public struct IZCatalogSource: Sendable, Equatable, Hashable, Identifiable {
 }
 
 /// One downloadable release of an application.
-public struct IZSourceVersion: Sendable, Equatable {
+public struct IZSourceVersion: Sendable, Equatable, Codable {
     /// Version string as the source wrote it.
     public let version: String
     /// Moment the release was published, when the source says.
@@ -41,6 +41,12 @@ public struct IZSourceVersion: Sendable, Equatable {
     public let minimumOSVersion: String?
     /// Release notes.
     public let notes: String?
+    /// Build number the source advertises, when present.
+    public let buildVersion: String?
+    /// Bundle identifier the release is signed for, when it differs.
+    public let targetBundleIdentifier: String?
+    /// Expected package digest published by the source.
+    public let sha256: String?
 
     public init(
         version: String,
@@ -48,7 +54,10 @@ public struct IZSourceVersion: Sendable, Equatable {
         downloadURL: URL,
         sizeInBytes: Int64? = nil,
         minimumOSVersion: String? = nil,
-        notes: String? = nil
+        notes: String? = nil,
+        buildVersion: String? = nil,
+        targetBundleIdentifier: String? = nil,
+        sha256: String? = nil
     ) {
         self.version = version
         self.date = date
@@ -56,12 +65,15 @@ public struct IZSourceVersion: Sendable, Equatable {
         self.sizeInBytes = sizeInBytes
         self.minimumOSVersion = minimumOSVersion
         self.notes = notes
+        self.buildVersion = buildVersion
+        self.targetBundleIdentifier = targetBundleIdentifier
+        self.sha256 = sha256
     }
 }
 
 /// One privacy capability an application declares, with the explanation the
 /// source supplied when it had one.
-public struct IZAppPermission: Sendable, Equatable, Identifiable {
+public struct IZAppPermission: Sendable, Equatable, Identifiable, Codable {
     /// Stable key from the feed.
     public let key: String
     /// Human-readable capability name.
@@ -79,7 +91,7 @@ public struct IZAppPermission: Sendable, Equatable, Identifiable {
 }
 
 /// One application in a source feed.
-public struct IZSourceApp: Sendable, Equatable, Identifiable {
+public struct IZSourceApp: Sendable, Equatable, Identifiable, Codable {
     /// Stable identifier, derived from the bundle identifier when there is one.
     public let id: String
     /// Bundle identifier the package carries.
@@ -108,6 +120,8 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
     public let summary: String?
     /// Source that served the application.
     public let source: IZCatalogSource
+    /// Minimum operating system declared at the application level.
+    public let minimumOSVersion: String?
 
     public init(
         id: String,
@@ -123,7 +137,8 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
         permissions: [String] = [],
         summary: String? = nil,
         source: IZCatalogSource,
-        permissionDetails: [IZAppPermission] = []
+        permissionDetails: [IZAppPermission] = [],
+        minimumOSVersion: String? = nil
     ) {
         self.id = id
         self.bundleIdentifier = bundleIdentifier
@@ -139,6 +154,7 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
         self.permissionDetails = permissionDetails
         self.summary = summary
         self.source = source
+        self.minimumOSVersion = minimumOSVersion
     }
 
     /// Newest release the source serves.
@@ -173,13 +189,14 @@ public struct IZSourceApp: Sendable, Equatable, Identifiable {
             permissions: permissions,
             summary: summary,
             source: IZCatalogSource(name: name, feedURL: source.feedURL),
-            permissionDetails: permissionDetails
+            permissionDetails: permissionDetails,
+            minimumOSVersion: minimumOSVersion
         )
     }
 }
 
 /// One news item a source publishes.
-public struct IZSourceNews: Sendable, Equatable, Identifiable {
+public struct IZSourceNews: Sendable, Equatable, Identifiable, Codable {
     /// Identifier the source uses.
     public let id: String
     /// Headline.
@@ -211,7 +228,7 @@ public struct IZSourceNews: Sendable, Equatable, Identifiable {
 }
 
 /// Everything one feed carries.
-public struct IZSourceFeed: Sendable, Equatable {
+public struct IZSourceFeed: Sendable, Equatable, Codable {
     /// Source description.
     public let source: IZCatalogSource
     /// One-line summary of the source itself.
@@ -261,7 +278,7 @@ public struct IZSourceFeed: Sendable, Equatable {
 }
 
 /// Category the catalog groups applications under.
-public enum IZCatalogCategory: String, Sendable, CaseIterable, Identifiable {
+public enum IZCatalogCategory: String, Sendable, CaseIterable, Identifiable, Codable {
     case all
     case social
     case media
@@ -307,7 +324,7 @@ public enum IZCatalogCategory: String, Sendable, CaseIterable, Identifiable {
 }
 
 /// One application after every source that carries it has been merged in.
-public struct IZCatalogEntry: Sendable, Equatable, Identifiable {
+public struct IZCatalogEntry: Sendable, Equatable, Identifiable, Codable {
     /// Stable identifier shared by every copy of the application.
     public let id: String
     /// The release the catalog prefers: the newest one across the sources.
@@ -359,6 +376,21 @@ public struct IZCatalogEntry: Sendable, Equatable, Identifiable {
         sources.count > 1
     }
 
+    /// Whether the release in `offer` is older than the installed version.
+    ///
+    /// Switching sources can surface a build that is behind the one on the
+    /// device. The detail screen asks this before a download starts so a newer
+    /// installation is never replaced without a warning. A release the
+    /// installed version has not passed yet is never a downgrade: only strictly
+    /// earlier builds, or an equal build number after the version, qualify.
+    public func isDowngrade(offer: IZCatalogVersionOffer, installedVersion: String) -> Bool {
+        let installed = installedVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !installed.isEmpty else {
+            return false
+        }
+        return offer.version.version.compare(installed, options: .numeric) == .orderedAscending
+    }
+
     /// Label the catalog shows under the name.
     public var sourceLabel: String {
         switch sources.count {
@@ -370,7 +402,7 @@ public struct IZCatalogEntry: Sendable, Equatable, Identifiable {
 }
 
 /// One selectable release from one source.
-public struct IZCatalogVersionOffer: Sendable, Equatable, Identifiable {
+public struct IZCatalogVersionOffer: Sendable, Equatable, Identifiable, Codable {
     /// Source application that serves the release.
     public let app: IZSourceApp
     /// Release metadata.
@@ -387,7 +419,7 @@ public struct IZCatalogVersionOffer: Sendable, Equatable, Identifiable {
 }
 
 /// Merged view of every feed the application knows about.
-public struct IZCatalog: Sendable, Equatable {
+public struct IZCatalog: Sendable, Equatable, Codable {
     /// Entries, newest release first.
     public let entries: [IZCatalogEntry]
     /// Feeds that contributed at least one application.

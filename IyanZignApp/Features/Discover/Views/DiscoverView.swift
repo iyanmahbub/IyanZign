@@ -17,13 +17,14 @@ struct IZDiscoverView: View {
     private var model
     @State private var query = ""
     @State private var isEditingOrder = false
+    @State private var sort: IZDiscoverSort = .recentlyUpdated
     @AppStorage("IZDiscoverSectionOrder")
-    private var storedOrder = "featured,new,recent,news"
+    private var storedOrder = "featured,new,recent,sources,news"
 
     private let columns = [GridItem(.adaptive(minimum: 148), spacing: 16)]
 
     private var sectionOrder: [String] {
-        let known = ["featured", "new", "recent", "news"]
+        let known = ["featured", "new", "recent", "sources", "news"]
         let stored = storedOrder.split(separator: ",").map(String.init)
         return known.sorted {
             (stored.firstIndex(of: $0) ?? Int.max) < (stored.firstIndex(of: $1) ?? Int.max)
@@ -45,6 +46,9 @@ struct IZDiscoverView: View {
                             applicationGrid
                         case "recent":
                             recentRow
+                        case "sources":
+                            DiscoverSourceShelves()
+                                .environment(catalog)
                         case "news":
                             newsFeed
                         default:
@@ -57,10 +61,19 @@ struct IZDiscoverView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isEditingOrder = true
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(IZDiscoverSort.allCases) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    Button {
+                        isEditingOrder = true
+                    } label: {
+                        Label("Arrange sections", systemImage: "rectangle.3.group")
+                    }
                 } label: {
-                    Label("Arrange sections", systemImage: "rectangle.3.group")
+                    Label("View options", systemImage: "line.3.horizontal.decrease.circle")
                 }
             }
         }
@@ -177,7 +190,7 @@ struct IZDiscoverView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("New & Updated")
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(catalog.visibleEntries) { entry in
+                ForEach(sortedEntries) { entry in
                     NavigationLink(value: entry.id) {
                         gridCell(entry)
                     }
@@ -206,6 +219,17 @@ struct IZDiscoverView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var sortedEntries: [IZCatalogEntry] {
+        switch sort {
+        case .recentlyUpdated:
+            return catalog.visibleEntries
+        case .name:
+            return catalog.visibleEntries.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+        case .source:
+            return catalog.visibleEntries.sorted { $0.app.source.name.localizedStandardCompare($1.app.source.name) == .orderedAscending }
+        }
     }
 
     private var recentRow: some View {

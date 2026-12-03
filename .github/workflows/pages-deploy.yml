@@ -47,6 +47,7 @@ jobs:
           python3 -c 'import json; json.load(open("Docs/feeds/releases.json", encoding="utf-8")); print("releases.json is valid JSON")'
           python3 -c 'import json; json.load(open("Docs/feeds/apps.json", encoding="utf-8")); print("apps.json is valid JSON")'
           python3 -c 'import json; json.load(open("Docs/feeds/catalogs.json", encoding="utf-8")); print("catalogs.json is valid JSON")'
+          python3 -c 'import json; json.load(open("Docs/feeds/apps-nightly.json", encoding="utf-8")); print("apps-nightly.json is valid JSON")'
           python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Docs/feeds/appcast.xml"); print("appcast.xml is well-formed XML")'
 
       - name: Bind the bootstrappers to this repository
@@ -56,12 +57,24 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$(tr -d '[:space:]' < Config/VERSION)"
-          for script in Docs/website/install.sh Docs/website/install.ps1; do
-            sed -i "s|__REPOSITORY__|${SITE_REPOSITORY}|g; s|__VERSION__|${tag}|g" "$script"
+          owner="${SITE_REPOSITORY%%/*}"
+          site="https://${owner}.github.io/IyanZign"
+          for script in Docs/website/install.sh Docs/website/ish-install.sh Docs/website/install.ps1; do
+            sed -i "s|__REPOSITORY__|${SITE_REPOSITORY}|g; s|__VERSION__|${tag}|g; s|__SITE_URL__|${site}|g" "$script"
             grep -q "$SITE_REPOSITORY" "$script"
             grep -q "$tag" "$script"
             echo "Bound $script to $SITE_REPOSITORY at $tag"
           done
+
+      - name: Verify the on-device installer is executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x Docs/website/ish-install.sh Docs/website/install.sh
+          test -x Docs/website/ish-install.sh
+          bash -n Docs/website/ish-install.sh
+          bash -n Docs/website/install.sh
+          echo "Installer syntax verified"
 
       - name: Configure site
         uses: actions/configure-pages@v5

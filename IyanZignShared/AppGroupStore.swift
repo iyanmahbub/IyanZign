@@ -44,6 +44,8 @@ public enum IZAppGroupStore {
     public static let snapshotKey = "IZSharedSnapshot"
     /// Defaults key that carries the encoded inbox.
     public static let inboxKey = "IZSharedInbox"
+    /// Defaults key that carries Shortcuts work the app must run.
+    public static let intentQueueKey = "IZSharedIntentQueue"
     /// Directory that holds packages delivered by the share sheet.
     public static let inboxDirectoryName = "Inbox"
 
@@ -131,6 +133,36 @@ public enum IZAppGroupStore {
             }
         }
         defaults.removeObject(forKey: inboxKey)
+    }
+
+    /// Queue an action for the app to execute on its next launch or activation.
+    @discardableResult
+    public static func enqueue(_ intent: IZPendingIntent) -> Bool {
+        guard let defaults = IZAppGroup.defaults else {
+            return false
+        }
+        var queue = pendingIntents()
+        queue.append(intent)
+        guard let encoded = IZCodec.encode(Array(queue.suffix(20))) else {
+            return false
+        }
+        defaults.set(encoded, forKey: intentQueueKey)
+        return true
+    }
+
+    /// Every action waiting for the app.
+    public static func pendingIntents() -> [IZPendingIntent] {
+        guard let defaults = IZAppGroup.defaults,
+              let data = defaults.data(forKey: intentQueueKey),
+              let queue = IZCodec.decode([IZPendingIntent].self, from: data) else {
+            return []
+        }
+        return queue
+    }
+
+    /// Remove actions that the app completed.
+    public static func clearIntents() {
+        IZAppGroup.defaults?.removeObject(forKey: intentQueueKey)
     }
 
     private static func append(_ item: IZSharedInboxItem) {

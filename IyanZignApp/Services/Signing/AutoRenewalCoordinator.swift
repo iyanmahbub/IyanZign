@@ -97,8 +97,14 @@ final class AutoRenewalCoordinator {
     private(set) var latestNotesURL: URL?
     private(set) var latestPackageURL: URL?
     private(set) var latestExpectedSHA256: String?
+    private(set) var latestSize: Int64?
+    private(set) var latestMinimumOS: String?
+    private(set) var latestChannel: String?
     private(set) var statusMessage = "Select a channel to receive releases."
     private(set) var lastIntegrityReport: IZIntegrityReport?
+
+    /// Catalog update rules, shared by Settings, Home, and background renewal.
+    let updatePreferences = IZUpdatePreferences.shared
 
     private let defaults: UserDefaults
     private let verifier: PackageIntegrityVerifier
@@ -109,6 +115,17 @@ final class AutoRenewalCoordinator {
     private static let renewsKey = "IZAutomaticallyRenews"
     private static let verifiesKey = "IZVerifiesDownloads"
     private static let renewalInterval: TimeInterval = 7 * 24 * 60 * 60
+
+    /// Next catalog check derived from the user's update schedule.
+    var nextScheduledCatalogCheck: Date? {
+        let reference = lastCheckedAt ?? Date()
+        return reference.addingTimeInterval(updatePreferences.schedule.interval)
+    }
+
+    /// Whether the next renewal should happen ahead of the regular schedule.
+    var shouldSelfHealRenewal: Bool {
+        automaticallyRenews
+    }
 
     init(
         defaults: UserDefaults = .standard,
@@ -178,12 +195,50 @@ final class AutoRenewalCoordinator {
             let package = newest.preferredPackage
             latestPackageURL = package.flatMap { URL(string: $0.url) }
             latestExpectedSHA256 = package?.sha256
+            latestSize = package?.size
+            latestMinimumOS = newest.minimumOS
+            latestChannel = newest.channel
             lastCheckedAt = Date()
             statusMessage = updateAvailable
                 ? "Version \(newest.version) is ready to install."
                 : "IyanZign is up to date on the \(channel.title) channel."
         } catch {
             statusMessage = "Update check failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Download the package that the release feed advertises, hash it with the
+    /// same verifier the import path uses, and keep the report. The download is
+    /// only retained when the digest matches the published value; a mismatch is
+    /// deleted immediately so it can never reach the signer.
+    @discardableResult
+    func downloadAndVerifyLatestPackage() async -> IZIntegrityReport? {
+        guard let latestPackageURL else {
+            statusMessage = "No package is published on the \(channel.title) channel yet."
+            return nil
+        }
+        statusMessage = "Downloading \(latestVersion ?? "the latest package")…"
+        do {
+            let (temporary, response) = try await session.download(from: latestPackageURL)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                statusMessage = "The package download was rejected by the release host."
+                return nil
+            }
+            let report = try await verifier.verify(fileURL: temporary, expectedSHA256: latestExpectedSHA256)
+            if report.expectedSHA256 != nil && !report.matches {
+                try? FileManager.default.removeItem(at: temporary)
+                lastIntegrityReport = report
+                statusMessage = "The downloaded package does not match the published digest. It was deleted."
+                return report
+            }
+            lastIntegrityReport = report
+            statusMessage = report.matches
+                ? "The downloaded package matches the published digest."
+                : "The package digest was computed; the release does not publish a comparison value."
+            return report
+        } catch {
+            statusMessage = "Package download failed: \(error.localizedDescription)"
+            return nil
         }
     }
 
@@ -214,6 +269,8 @@ struct IZReleaseEntry: Decodable, Sendable {
     let channel: String
     let url: String
     let assets: [IZReleaseAsset]?
+    let minimumOS: String?
+    let notes: String?
 
     var preferredPackage: IZReleaseAsset? {
         let packages = assets ?? []

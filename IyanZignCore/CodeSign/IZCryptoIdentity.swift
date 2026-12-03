@@ -47,13 +47,87 @@ public struct IZCryptoIdentity: @unchecked Sendable {
             throw IZError.authentication("the signing archive holds no certificate")
         }
         let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [certificate]
+        try self.init(identity: identity, chain: chain)
+    }
+
+    /// Build an identity from a certificate the keychain already pairs with its
+    /// private key.
+    public init(identity: SecIdentity, chain: [SecCertificate]) throws {
+        var certificate: SecCertificate?
+        let copyStatus = SecIdentityCopyCertificate(identity, &certificate)
+        guard copyStatus == errSecSuccess, let certificate else {
+            throw IZError.authentication("the signing archive holds no certificate")
+        }
         let facts = try IZX509Certificate(certificate: certificate)
         self.identity = identity
         self.leaf = certificate
-        self.chain = chain
+        self.chain = chain.isEmpty ? [certificate] : chain
         self.facts = facts
         self.teamIdentifier = facts.organizationalUnit
     }
+
+    /// Import a certificate issued for a keychain private key.
+    public init(certificate: Data, chain: [Data] = [], privateKeyTag: String) throws {
+        guard let leaf = SecCertificateCreateWithData(nil, certificate as CFData) else {
+            throw IZError.signing("the issued certificate could not be read")
+        }
+        let label = privateKeyTag
+        let delete: [String: Any] = [
+            kSecClass as String: kSecClassCertificate,
+            kSecAttrLabel as String: label
+        ]
+        SecItemDelete(delete as CFDictionary)
+        let add: [String: Any] = [
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: leaf,
+            kSecAttrLabel as String: label,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+        let addStatus = SecItemAdd(add as CFDictionary, nil)
+        guard addStatus == errSecSuccess || addStatus == errSecDuplicateItem else {
+            throw IZError.io("the issued certificate could not be stored (status \(addStatus))")
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecAttrLabel as String: label,
+            kSecReturnRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess,
+           let item,
+           CFGetTypeID(item) == SecIdentityGetTypeID() {
+            let identity = unsafeDowncast(item as AnyObject, to: SecIdentity.self)
+            let certificates = chain.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+            try self.init(identity: identity, chain: [leaf] + certificates)
+            return
+        }
+        let allQuery: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecReturnRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var all: CFTypeRef?
+        guard SecItemCopyMatching(allQuery as CFDictionary, &all) == errSecSuccess,
+              let identities = all as? [SecIdentity] else {
+            throw IZError.notFound("the keychain did not pair the issued certificate with its key")
+        }
+        let leafData = SecCertificateCopyData(leaf) as Data
+        for candidate in identities {
+            var candidateCertificate: SecCertificate?
+            guard SecIdentityCopyCertificate(candidate, &candidateCertificate) == errSecSuccess,
+                  let candidateCertificate,
+                  IZDigest.equals(SecCertificateCopyData(candidateCertificate) as Data, leafData) else {
+                continue
+            }
+            let certificates = chain.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+            try self.init(identity: candidate, chain: [leaf] + certificates)
+            return
+        }
+        throw IZError.notFound("the keychain did not pair the issued certificate with its key")
+    }
+
 
     /// Whether the certificate is inside its validity window.
     public func isValid(at date: Date = Date()) -> Bool {

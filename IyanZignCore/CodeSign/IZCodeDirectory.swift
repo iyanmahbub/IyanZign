@@ -65,6 +65,7 @@ public enum IZCodeDirectory {
     public enum Slot: UInt32 {
         case codeDirectory = 0
         case requirements = 2
+        case resourceDirectory = 3
         case entitlements = 5
         case derEntitlements = 7
         case signature = 0x10000
@@ -75,7 +76,8 @@ public enum IZCodeDirectory {
         _ request: IZCodeDirectoryRequest,
         slice: Data,
         codeLimit: Int,
-        flags: UInt32 = 0
+        flags: UInt32 = 0,
+        resourceDirectoryDigest: Data? = nil
     ) throws -> Data {
         guard codeLimit > 0, codeLimit <= slice.count else {
             throw IZError.signing("code limit \(codeLimit) is outside the slice")
@@ -118,7 +120,19 @@ public enum IZCodeDirectory {
             output.append(team)
             output.append(0)
         }
-        output.append(Data(repeating: 0, count: specialArea))
+        if let resourceDirectoryDigest {
+            guard resourceDirectoryDigest.count == algorithm.length else {
+                throw IZError.signing("resource digest uses the wrong algorithm")
+            }
+            let slotPosition = specialSlotCount - Int(Slot.resourceDirectory.rawValue)
+            output.append(Data(repeating: 0, count: slotPosition * algorithm.length))
+            output.append(resourceDirectoryDigest)
+            let remaining = specialArea
+                - (slotPosition + 1) * algorithm.length
+            output.append(Data(repeating: 0, count: remaining))
+        } else {
+            output.append(Data(repeating: 0, count: specialArea))
+        }
         for hash in pageHashes {
             output.append(hash)
         }

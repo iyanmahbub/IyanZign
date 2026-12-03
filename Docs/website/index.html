@@ -14,7 +14,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="IyanZign">
   <meta property="og:title" content="IyanZign — Precision-crafted for Apple platforms">
-  <meta property="og:description" content="Download signed releases, install over the air, explore 84 curated catalogs, and verify every package locally.">
+  <meta property="og:description" content="Download signed releases, install over the air, explore curated catalogs, and verify every package locally.">
   <meta property="og:url" content="https://iyanmahbub.github.io/IyanZign/">
   <meta property="og:image" content="https://iyanmahbub.github.io/IyanZign/website/assets/icon-512.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -24,6 +24,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
   <style>
     :root {
       color-scheme: light;
@@ -600,6 +601,111 @@
       font-weight: 560;
     }
     .segmented button[aria-pressed="true"] { background: var(--surface-solid); color: var(--text); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.09); }
+    .segmented.two-up { grid-template-columns: repeat(2, 1fr); }
+    .selection-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 18px; }
+    .track-button {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-solid);
+      color: var(--text-secondary);
+      border-radius: var(--radius-small);
+      min-height: 42px;
+      padding: 0 16px;
+      font-size: 13px;
+      font-weight: 560;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+    }
+    .track-button:hover { border-color: var(--accent); color: var(--text); }
+    .track-button[aria-pressed="true"] { background: var(--text); color: var(--background); border-color: var(--text); }
+    .track-panel, .track-detail { display: none; }
+    .track-panel.active, .track-detail.active { display: block; }
+    .wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+    .wizard-step {
+      font-size: 12px;
+      font-weight: 560;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: var(--surface-solid);
+    }
+    .wizard-step[data-state="done"] { color: var(--text); border-color: var(--border-strong); }
+    .wizard-step[data-state="current"] { color: var(--background); background: var(--text); border-color: var(--text); }
+    .consent-row { display: flex; gap: 12px; align-items: flex-start; margin: 18px 0 8px; font-size: 14px; line-height: 1.55; }
+    .consent-row input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+    .button.disabled, .button[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+    .palette {
+      width: min(620px, 94vw);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-large);
+      background: var(--surface-solid);
+      color: var(--text);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .palette::backdrop { background: rgba(0, 0, 0, 0.42); backdrop-filter: blur(6px); }
+    .palette-field { display: flex; align-items: center; gap: 10px; }
+    .palette-field > span { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .palette-field input {
+      flex: 1;
+      min-height: 42px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+    .palette-results { list-style: none; margin: 14px 0 0; padding: 0; max-height: 46vh; overflow-y: auto; display: grid; gap: 4px; }
+    .palette-results a, .palette-results button {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-small);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      text-align: start;
+      cursor: pointer;
+    }
+    .palette-results a:hover, .palette-results button:hover,
+    .palette-results a:focus-visible, .palette-results button:focus-visible {
+      background: var(--code-background);
+      border-color: var(--border);
+    }
+    .palette-results .palette-kind { color: var(--text-tertiary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .palette-results .palette-empty { color: var(--text-secondary); font-size: 14px; padding: 14px 12px; }
+    .palette-hint { margin: 14px 0 0; color: var(--text-tertiary); font-size: 12px; }
+    .palette-hint kbd { border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: 11px; background: var(--code-background); }
+    .compat-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .compat-table th, .compat-table td { text-align: start; padding: 12px 10px; border-bottom: 1px solid var(--border); }
+    .compat-table th { color: var(--text-secondary); font-weight: 560; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .compat-table tbody tr:last-child td { border-bottom: 0; }
+    .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+    .timeline li { position: relative; padding: 18px 20px 18px 34px; border: 1px solid var(--border); border-radius: var(--radius-medium); background: var(--surface-solid); }
+    .timeline li::before { content: ""; position: absolute; inset-inline-start: 16px; top: 24px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .timeline h3 { margin: 0 0 4px; font-size: 16px; }
+    .timeline time { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .timeline p { margin: 8px 0 0; color: var(--text-secondary); font-size: 14px; }
+    .pillar-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .pillar h3 { margin: 0 0 8px; }
+    .pillar p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+    .faq-list { display: grid; gap: 10px; }
+    .faq-list details { border: 1px solid var(--border); border-radius: var(--radius-medium); background: var(--surface-solid); padding: 16px 20px; }
+    .faq-list summary { cursor: pointer; font-weight: 600; list-style: none; }
+    .faq-list summary::-webkit-details-marker { display: none; }
+    .faq-list summary::after { content: "+"; float: inline-end; color: var(--text-tertiary); }
+    .faq-list details[open] summary::after { content: "–"; }
+    .faq-list p { margin: 12px 0 0; color: var(--text-secondary); font-size: 14px; }
+    @media (max-width: 900px) { .pillar-grid { grid-template-columns: 1fr; } }
     .drawer select { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: var(--radius-small); border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text); }
     .simulator-grid { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; gap: clamp(24px, 5vw, 56px); align-items: center; }
     .device {
@@ -690,11 +796,12 @@
         <span>IyanZign</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a href="#top" data-i18n="nav_overview">Overview</a>
         <a href="#install" data-i18n="nav_install">Install</a>
-        <a href="#preview" data-i18n="nav_preview">Preview</a>
-        <a href="#catalogs" data-i18n="nav_catalogs">Catalogs</a>
-        <a href="#setup" data-i18n="nav_setup">Setup</a>
-        <a href="#verify" data-i18n="nav_verify">Verify</a>
+        <a href="#catalogs" data-i18n="nav_catalogs">Sources &amp; IPAs</a>
+        <a href="#compatibility" data-i18n="nav_compat">Compatibility</a>
+        <a href="#changelog" data-i18n="nav_changelog">Changelog</a>
+        <a href="#faq" data-i18n="nav_faq">FAQ</a>
         <a class="nav-cta" id="repository-link" href="https://github.com/iyanmahbub/IyanZign">GitHub</a>
       </nav>
       <div class="nav-actions">
@@ -702,6 +809,9 @@
           <span class="dot" aria-hidden="true"></span>
           <span id="portal-status-text" data-i18n="status_checking">Checking…</span>
         </span>
+        <button class="icon-button" id="open-search" type="button" aria-label="Search the portal" data-i18n-aria="palette_open">
+          <span aria-hidden="true">⌘K</span>
+        </button>
         <button class="icon-button" id="open-settings" type="button" aria-label="Open portal settings" data-i18n-aria="settings_open">⚙</button>
       </div>
     </div>
@@ -757,17 +867,91 @@
         </div>
 
         <div class="tab-panel active" id="tab-pc-free" role="tabpanel" aria-labelledby="tab-button-pc-free">
-          <h3>Install from Safari with no computer</h3>
-          <p>Use the zero-upload signer below to validate your signing identity and build an over-the-air manifest. Your certificate, password, provisioning profile, and package stay on this device.</p>
-          <ol class="steps">
-            <li><strong>Verify the release.</strong> Compare the SHA-256 digest above with the <code>SHA256SUMS</code> asset published on the release.</li>
-            <li><strong>Provide signing material.</strong> Select your <code>.p12</code>, enter its password, and choose the matching <code>.mobileprovision</code>. Add the <code>.ipa</code> you are authorized to sign.</li>
-            <li><strong>Host the manifest.</strong> Place the generated manifest at an HTTPS URL the device can reach, then open the <code>itms-services://</code> link in Safari.</li>
-            <li><strong>Trust the profile.</strong> On the device, open <em>Settings › General › VPN &amp; Device Management</em>, select the developer profile, and trust it.</li>
-          </ol>
-          <div class="actions">
-            <a class="button small" href="#signer">Open the browser signer</a>
-            <a class="button secondary small" href="../INSTALLATION.md">Full OTA guide</a>
+          <h3>Three tracks. One signed app.</h3>
+          <p>Every track verifies the package before it reaches a device. Pick the one that matches the hardware you have in front of you.</p>
+          <div class="selection-bar" id="track-options" role="group" aria-label="Installation track">
+            <button class="track-button" type="button" data-track="on-device" aria-pressed="true">1 · On-device wireless</button>
+            <button class="track-button" type="button" data-track="direct" aria-pressed="false">2 · Direct install</button>
+            <button class="track-button" type="button" data-track="companion" aria-pressed="false">3 · Companion workflow</button>
+          </div>
+
+          <div class="track-panel active" id="track-on-device" role="region" aria-label="On-device wireless setup">
+            <p class="muted">No computer is required. A terminal shell with a loopback tunnel on the device installs and refreshes IyanZign directly.</p>
+            <div class="segmented two-up" id="on-device-options" role="group" aria-label="On-device mode">
+              <button type="button" data-device-mode="wizard" aria-pressed="true">7-step wizard</button>
+              <button type="button" data-device-mode="command" aria-pressed="false">One command &amp; Shortcuts</button>
+            </div>
+
+            <div class="track-detail active" id="on-device-wizard">
+              <div class="wizard-steps" id="on-device-steps">
+                <span class="wizard-step" data-step="1">1 · Choose the track</span>
+                <span class="wizard-step" data-step="2">2 · Install the shell</span>
+                <span class="wizard-step" data-step="3">3 · Developer Mode</span>
+                <span class="wizard-step" data-step="4">4 · Run the installer</span>
+                <span class="wizard-step" data-step="5">5 · Authorize the account</span>
+                <span class="wizard-step" data-step="6">6 · Trust the app</span>
+                <span class="wizard-step" data-step="7">7 · Done</span>
+              </div>
+              <div class="steps" id="on-device-step-body"></div>
+              <div class="actions">
+                <button class="button small" id="on-device-next" type="button">Next step</button>
+                <button class="button secondary small" id="on-device-back" type="button">Back</button>
+              </div>
+            </div>
+
+            <div class="track-detail" id="on-device-command">
+              <div class="command">
+                <code id="ish-command">apk add -U -q curl &amp;&amp; curl -fsSLo iyanzign "https://iyanmahbub.github.io/IyanZign/website/ish-install.sh" &amp;&amp; chmod +x iyanzign &amp;&amp; ./iyanzign</code>
+                <button class="button secondary small" id="copy-ish" type="button">Copy</button>
+              </div>
+              <div class="command" style="margin-top:12px">
+                <code id="unix-oneline">curl -fsSL https://iyanmahbub.github.io/IyanZign/website/install.sh | sh</code>
+                <button class="button secondary small" id="copy-oneline" type="button">Copy</button>
+              </div>
+              <div class="selection-bar" id="shortcut-options" role="group" aria-label="Shortcut automation">
+                <button class="track-button" type="button" data-shortcut="launch" aria-pressed="true">Home Screen launcher</button>
+                <button class="track-button" type="button" data-shortcut="refresh" aria-pressed="false">Refresh all</button>
+                <button class="track-button" type="button" data-shortcut="daily" aria-pressed="false">Daily auto-refresh</button>
+                <button class="track-button" type="button" data-shortcut="jit" aria-pressed="false">Open with just-in-time</button>
+              </div>
+              <ol class="steps" id="shortcut-body"></ol>
+            </div>
+          </div>
+
+          <div class="track-panel" id="track-direct" role="region" aria-label="Direct install">
+            <p class="muted">Install the unsigned release straight from Safari. A resolver profile keeps the developer app reachable across a refresh; it does not bypass platform trust.</p>
+            <label class="consent-row">
+              <input type="checkbox" id="direct-consent">
+              <span>I understand that a free developer identity expires after seven days and that the seven-day refresh keeps the app signed.</span>
+            </label>
+            <div class="actions">
+              <a class="button small disabled" id="direct-install" href="#" aria-disabled="true">Start direct install</a>
+              <a class="button secondary small" href="../INSTALLATION.md#over-the-air">Full OTA guide</a>
+            </div>
+            <ol class="steps">
+              <li><strong>Accept the terms.</strong> The button above unlocks only after the acknowledgement is checked.</li>
+              <li><strong>Open in Safari.</strong> The install hands over to <code>iyanzign://install</code>, and Safari asks for permission before the package is staged.</li>
+              <li><strong>Add the resolver profile.</strong> Open <em>Settings › Profile Downloaded</em>, review the payload, install it, then select <em>Install</em> when Safari asks.</li>
+              <li><strong>Trust the developer.</strong> Open <em>Settings › General › VPN &amp; Device Management</em>, select the developer profile, and trust it.</li>
+            </ol>
+          </div>
+
+          <div class="track-panel" id="track-companion" role="region" aria-label="Companion workflow">
+            <p class="muted">Hand off to a companion client, or install from a Mac or Windows workstation with the same verification contract.</p>
+            <div class="actions">
+              <a class="button small" href="iyanzign://source?url=https%3A%2F%2Fiyanmahbub.github.io%2FIyanZign%2Ffeeds%2Fapps.json">Add the official source</a>
+              <button class="button secondary small" id="companion-qr" type="button">Show QR handoff</button>
+              <a class="button secondary small" id="download-unsigned" href="https://github.com/iyanmahbub/IyanZign/releases/latest">Download the unsigned package</a>
+            </div>
+            <div class="command" style="margin-top:16px">
+              <code id="companion-command">curl -fsSL https://iyanmahbub.github.io/IyanZign/website/install.sh | sh</code>
+              <button class="button secondary small" id="copy-companion" type="button">Copy</button>
+            </div>
+            <ol class="steps" style="margin-top:16px">
+              <li><strong>Companion schemes.</strong> <code>iyanzign://</code>, <code>altstore://</code>, and <code>sidestore://</code> all resolve the official source in one tap.</li>
+              <li><strong>Desktop command.</strong> The same command runs on macOS and Linux; the Windows bootstrap lives beside it in <code>install.ps1</code>.</li>
+              <li><strong>Verify locally.</strong> Drop the downloaded package in the verifier below and compare its SHA-256 digest with the published value.</li>
+            </ol>
           </div>
         </div>
 
@@ -820,6 +1004,30 @@
             <span class="symbol" aria-hidden="true">◆</span>
             <div><strong>CoreTrust boundary.</strong> IyanZign never bypasses platform trust evaluation. Permanent installation is available only where your organization controls supervision, certificates, and provisioning policy.</div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell section" id="compatibility" aria-labelledby="compat-title">
+      <div class="section-header">
+        <p class="eyebrow">Compatibility</p>
+        <h2 id="compat-title">Every supported surface, stated plainly.</h2>
+        <p>One codebase, one signed package. The same build runs on iPhone and iPad, and a universal binary covers Intel and Apple silicon Macs.</p>
+      </div>
+      <div class="card">
+        <table class="compat-table">
+          <thead>
+            <tr><th scope="col">Surface</th><th scope="col">Minimum</th><th scope="col">Tested through</th><th scope="col">Package</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>iPhone</td><td>iOS 15.0</td><td>iOS 27</td><td><code>.ipa</code></td></tr>
+            <tr><td>iPad</td><td>iPadOS 15.0</td><td>iPadOS 27</td><td><code>.ipa</code></td></tr>
+            <tr><td>Mac</td><td>macOS 15.0</td><td>macOS 27</td><td><code>.dmg</code> · <code>.zip</code></td></tr>
+          </tbody>
+        </table>
+        <div class="callout" style="margin-top:22px">
+          <span class="symbol" aria-hidden="true">◆</span>
+          <div><strong>Firmware lookup.</strong> Find the signed IPSW that matches a device and OS version, then return here to verify the package you install beside it. <a href="https://ipsw.me" rel="noopener noreferrer">Open the firmware index</a>.</div>
         </div>
       </div>
     </section>
@@ -1071,7 +1279,7 @@
       <div class="section-heading">
         <div class="eyebrow" data-i18n="preview_eyebrow">Interactive preview</div>
         <h2 data-i18n="preview_title">Four screens. Zero compromises.</h2>
-        <p data-i18n="preview_body">Explore the app shell exactly as it ships: dashboard, signer, sources, and settings. The simulator uses the same live release feed as this page.</p>
+        <p data-i18n="preview_body">Explore the app shell exactly as it ships: the home command center, discover, virtual containers, and the certificate pass. The simulator uses the same live release feed as this page.</p>
       </div>
       <div class="simulator-grid">
         <div class="device" aria-label="iPhone simulator">
@@ -1082,29 +1290,29 @@
             </div>
             <div class="sim-content" id="sim-content" aria-live="polite"></div>
             <div class="sim-tabbar" role="tablist" aria-label="App screens">
-              <button type="button" role="tab" data-screen="dashboard" aria-selected="true" data-i18n="sim_dashboard">Dashboard</button>
-              <button type="button" role="tab" data-screen="signer" aria-selected="false" data-i18n="sim_signer">Signer</button>
-              <button type="button" role="tab" data-screen="sources" aria-selected="false" data-i18n="sim_sources">Sources</button>
-              <button type="button" role="tab" data-screen="settings" aria-selected="false" data-i18n="sim_settings">Settings</button>
+              <button type="button" role="tab" data-screen="dashboard" aria-selected="true" data-i18n="sim_dashboard">Home</button>
+              <button type="button" role="tab" data-screen="discover" aria-selected="false" data-i18n="sim_discover">Discover</button>
+              <button type="button" role="tab" data-screen="containers" aria-selected="false" data-i18n="sim_containers">Containers</button>
+              <button type="button" role="tab" data-screen="certificates" aria-selected="false" data-i18n="sim_certificates">Certificates</button>
             </div>
           </div>
         </div>
         <div class="sim-feature-list">
           <article class="sim-feature">
-            <h3 data-i18n="preview_f1_title">Dashboard</h3>
+            <h3 data-i18n="preview_f1_title">Home</h3>
             <p data-i18n="preview_f1_body">One glance shows installed apps, the active release channel, signature health, and the next renewal window.</p>
           </article>
           <article class="sim-feature">
-            <h3 data-i18n="preview_f2_title">Signer</h3>
-            <p data-i18n="preview_f2_body">Import an IPA, choose a saved certificate, and sign on-device without sending a single byte to a server.</p>
+            <h3 data-i18n="preview_f2_title">Discover</h3>
+            <p data-i18n="preview_f2_body">A featured shelf, sixteen categories, and one merged catalog searchable by name, bundle identifier, or source.</p>
           </article>
           <article class="sim-feature">
-            <h3 data-i18n="preview_f3_title">Sources</h3>
-            <p data-i18n="preview_f3_body">Browse the curated catalog, search the full index, and subscribe to any compatible feed with one tap.</p>
+            <h3 data-i18n="preview_f3_title">Virtual Containers</h3>
+            <p data-i18n="preview_f3_body">Two copies of the same app run side by side, each with its own bundle identity, defaults, and data container.</p>
           </article>
           <article class="sim-feature">
-            <h3 data-i18n="preview_f4_title">Settings</h3>
-            <p data-i18n="preview_f4_body">Switch channels, verify the installed binary, export a redacted support bundle, and read the privacy promise.</p>
+            <h3 data-i18n="preview_f4_title">Certificates</h3>
+            <p data-i18n="preview_f4_body">A pass that shows the signing identity, its expiry, revocation state, and the next scheduled renewal.</p>
           </article>
         </div>
       </div>
@@ -1114,7 +1322,7 @@
       <div class="section-heading">
         <div class="eyebrow" data-i18n="catalogs_eyebrow">Catalog explorer</div>
         <h2 data-i18n="catalogs_title">Every curated feed, searchable.</h2>
-        <p data-i18n="catalogs_body">The 84-source index ships inside the app. Search it, inspect the canonical endpoint, subscribe with a deep link, or scan the QR code on another device.</p>
+        <p data-i18n="catalogs_body">Curated feeds ship inside the app. Search the index, inspect the canonical endpoint, subscribe with a deep link, or scan the QR code on another device.</p>
       </div>
       <div class="catalog-tools">
         <input id="catalog-search" type="search" placeholder="Search name, URL, or category…" aria-label="Search catalogs" data-i18n-placeholder="catalogs_search">
@@ -1160,6 +1368,71 @@
       </div>
     </section>
 
+    <section class="shell section" id="changelog" aria-labelledby="changelog-title">
+      <div class="section-heading">
+        <div class="eyebrow" data-i18n="changelog_eyebrow">Release history</div>
+        <h2 id="changelog-title" data-i18n="changelog_title">Every release, in order.</h2>
+        <p data-i18n="changelog_body">The timeline below is generated from the published release feed, so it always matches the package the download button serves.</p>
+      </div>
+      <ol class="timeline" id="changelog-timeline"></ol>
+    </section>
+
+    <section class="shell section" id="security" aria-labelledby="security-title">
+      <div class="section-heading">
+        <div class="eyebrow" data-i18n="security_eyebrow">Security model</div>
+        <h2 id="security-title" data-i18n="security_title">Three pillars. No exceptions.</h2>
+        <p data-i18n="security_body">The portal is a static site. It carries no analytics, stores nothing on a server, and verifies every package with the browser's own cryptography.</p>
+      </div>
+      <div class="pillar-grid">
+        <article class="card pillar">
+          <h3>Local keys</h3>
+          <p>Signing identities, passwords, provisioning profiles, and packages never leave the device. Uploads are prohibited by design, not by policy.</p>
+        </article>
+        <article class="card pillar">
+          <h3>No telemetry</h3>
+          <p>No analytics script, no pixel, no remote font, and no third-party request. The only network calls are the release feed and the install commands you invoke.</p>
+        </article>
+        <article class="card pillar">
+          <h3>Verifiable releases</h3>
+          <p>Every artifact is published with a SHA-256 digest, an SBOM, and a build attestation, and the browser verifier recomputes the hash locally.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="shell section" id="faq" aria-labelledby="faq-title">
+      <div class="section-heading">
+        <div class="eyebrow" data-i18n="faq_eyebrow">Answers</div>
+        <h2 id="faq-title" data-i18n="faq_title">Frequently asked questions.</h2>
+        <p data-i18n="faq_body">Short answers to the questions that arrive most often.</p>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>Does IyanZign need a computer to sign an app?</summary>
+          <p>No. Signing, virtual containers, and scheduled renewal all run on the device. A computer is needed only when you choose the desktop command line track.</p>
+        </details>
+        <details>
+          <summary>Are my signing credentials uploaded anywhere?</summary>
+          <p>No. The browser signer reads the certificate and profile into memory, performs the cryptography with Web Crypto, and discards the session when the tab closes.</p>
+        </details>
+        <details>
+          <summary>What does the seven-day refresh do?</summary>
+          <p>A free developer identity expires after seven days. The refresh re-signs installed apps with the identity already stored on the device, then reinstalls them in place.</p>
+        </details>
+        <details>
+          <summary>Can two copies of the same app run side by side?</summary>
+          <p>Yes. A virtual container rewrites the bundle identity and gives the copy its own data container, defaults, and keychain group.</p>
+        </details>
+        <details>
+          <summary>Which package should I download?</summary>
+          <p>iPhone and iPad users take the <code>.ipa</code>. Mac users take either the <code>.dmg</code> for a disk image install or the <code>.zip</code> for a portable app bundle.</p>
+        </details>
+        <details>
+          <summary>How is a release verified?</summary>
+          <p>Compare the SHA-256 digest in <code>SHA256SUMS</code> with the browser verifier below, or with <code>shasum -a 256</code> on a Mac. The release also carries an SBOM and a build attestation.</p>
+        </details>
+      </div>
+    </section>
+
     <section class="shell section" id="verify">
       <div class="section-heading">
         <div class="eyebrow" data-i18n="verify_eyebrow">Local integrity vault</div>
@@ -1200,7 +1473,7 @@
     <div class="drawer-section">
       <h3 data-i18n="settings_channel">Release channel</h3>
       <p data-i18n="settings_channel_body">Stable is recommended. Beta and RC include release candidates.</p>
-      <div class="segmented" id="channel-options" role="group" aria-label="Release channel">
+      <div class="segmented two-up" id="channel-options" role="group" aria-label="Release channel">
         <button type="button" data-channel-value="stable" aria-pressed="true" data-i18n="channel_stable">Stable</button>
         <button type="button" data-channel-value="beta" aria-pressed="false" data-i18n="channel_beta">Beta / RC</button>
       </div>
@@ -1232,6 +1505,17 @@
     <div class="actions" style="justify-content:center">
       <button class="button secondary small" id="qr-close" type="button" data-i18n="qr_close">Close</button>
     </div>
+  </dialog>
+
+  <dialog class="palette" id="search-palette" aria-label="Portal search">
+    <div class="palette-field">
+      <span aria-hidden="true">⌘K</span>
+      <input id="palette-input" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Jump to a section, a catalog, or a command…" data-i18n-placeholder="palette_placeholder">
+      <button class="icon-button" id="palette-close" type="button" aria-label="Close search" data-i18n-aria="palette_close">✕</button>
+    </div>
+    <ul class="palette-results" id="palette-results" role="listbox" aria-label="Search results"></ul>
+    <p class="palette-hint">Press <kbd>/</kbd> anywhere to open search · <kbd>Esc</kbd> to close</p>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

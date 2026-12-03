@@ -21,7 +21,6 @@ struct AppDetailSheetView: View {
     @State private var selectedVariantID: String?
     @State private var selectedVersionID: String?
     @State private var zoomedScreenshot: IZZoomedScreenshot?
-    @State private var isInstalling = false
 
     private var variants: [IZSourceApp] {
         entry.variants.isEmpty ? [entry.app] : entry.variants
@@ -210,29 +209,33 @@ struct AppDetailSheetView: View {
     }
 
     private var installSection: some View {
-        Button {
-            Task {
-                isInstalling = true
-                defer { isInstalling = false }
-                if let offer = selectedOffer {
-                    await model.downloadVersion(offer)
-                } else {
-                    await model.downloadAndInstall(entry)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            MorphingInstallButton(entry: entry, offer: selectedOffer)
+                .environment(model)
+            if let downgrade = downgradeWarning {
+                Label(downgrade, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Downgrade warning: \(downgrade)")
             }
-        } label: {
-            HStack(spacing: 8) {
-                if isInstalling || model.isBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Text(isInstalling ? "Working…" : "Download & Install")
-                    .frame(maxWidth: .infinity)
+            if let target = selectedOffer?.version.targetBundleIdentifier,
+               target != selectedOffer?.app.bundleIdentifier {
+                Text("This release targets \(target).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(isInstalling || model.isBusy || selectedOffer == nil)
+    }
+
+    private var downgradeWarning: String? {
+        guard let offer = selectedOffer,
+              let bundle = offer.app.bundleIdentifier?.lowercased(),
+              let installed = model.installedVersions(of: bundle).first,
+              entry.isDowngrade(offer: offer, installedVersion: installed) else {
+            return nil
+        }
+        return "Version \(offer.version.version) is older than the installed \(installed). "
+            + "Installing it replaces the newer copy."
     }
 
     private func versionDetail(_ offer: IZCatalogVersionOffer) -> some View {
@@ -243,6 +246,9 @@ struct AppDetailSheetView: View {
                 }
                 if let minimumOS = offer.version.minimumOSVersion {
                     Text("iOS \(minimumOS)+")
+                }
+                if let build = offer.version.buildVersion {
+                    Text("Build \(build)")
                 }
                 if let date = offer.version.date {
                     Text(date, format: .dateTime.year().month().day())

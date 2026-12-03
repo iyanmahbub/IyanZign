@@ -10,9 +10,12 @@ import IyanZignCore
 import SwiftUI
 
 struct AppleAccountVaultView: View {
+    @Environment(IZCredentialModel.self)
+    private var credentials
     @State private var vault = IZAccountVaultModel()
     @State private var isAdding = false
     @State private var verificationSlot: IZAppleAccountSlot?
+    @State private var provisioningSlot: IZAppleAccountSlot?
     @State private var bundleToAssign = ""
 
     var body: some View {
@@ -111,6 +114,10 @@ struct AppleAccountVaultView: View {
                 }
             }
         }
+        .sheet(item: $provisioningSlot) { slot in
+            IZProvisioningWizardView(vault: vault, slot: slot)
+                .environment(credentials)
+        }
         .sheet(item: $verificationSlot) { slot in
                 IZVerificationSheet { code in
                 do {
@@ -152,6 +159,11 @@ struct AppleAccountVaultView: View {
                     .buttonStyle(.borderless)
                     .font(.caption)
                 }
+                Button("Set Up") {
+                    provisioningSlot = slot
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
             }
         }
         .buttonStyle(.plain)
