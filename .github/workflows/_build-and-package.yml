@@ -311,7 +311,8 @@ jobs:
           ONLY_TESTING: ${{ inputs.only-testing }}
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'status=$?; printf "Build script failed at line %s with status %s.\n" "$LINENO" "$status" >> "$RUNNER_TEMP/xcode-diagnostics.log"; cp "$RUNNER_TEMP/xcode-diagnostics.log" "$GITHUB_WORKSPACE/xcode-diagnostics.log" 2>/dev/null || true; printf "::error::build script failed at line %s with status %s\n" "$LINENO" "$status"' ERR
           # Compiler diagnostics are re-emitted as check annotations, which keeps
           # the failure readable without downloading the job log.
           annotate() {
