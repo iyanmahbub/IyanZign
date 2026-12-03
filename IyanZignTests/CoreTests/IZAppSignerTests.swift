@@ -71,8 +71,8 @@ final class IZAppSignerTests: XCTestCase {
         let commandCount = try reader.readUInt32()
         let commandBytes = try reader.readUInt32()
         XCTAssertEqual(commandCount, 4, "one load command must be added")
-        let injectedBytes = 24 + library.utf8.count + 1
-        let alignedBytes = (injectedBytes + 7) / 8 * 8
+        let injectedBytes: Int = 24 + library.utf8.count + 1
+        let alignedBytes: Int = (injectedBytes + 7) / 8 * 8
         XCTAssertEqual(
             commandBytes,
             240 + alignedBytes,
