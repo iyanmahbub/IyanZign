@@ -59,7 +59,7 @@ final class SourceOrderingTests: XCTestCase {
 
     func testPinnedSourcesSortAheadOfUnpinnedOnes() {
         let unpinned = source("unpinned", rank: 0)
-        let pinned = source("pinned", rank: 9, favorite: true)
+        let pinned = source("pinned", favorite: true, rank: 9)
         XCTAssertEqual(
             IZSourceOrdering.ordered([unpinned, pinned]).map(\.name),
             ["pinned", "unpinned"]

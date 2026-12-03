@@ -83,9 +83,7 @@ struct RootTabView: View {
         }
         .animation(.snappy(duration: 0.24), value: isShowingSearch)
         .background(shortcutButtons)
-        .onExitCommand {
-            isShowingSearch = false
-        }
+        .modifier(SearchExitCommand(isPresented: $isShowingSearch))
         .onAppear {
             guard !hasAppliedLaunchDestination else {
                 return
@@ -214,6 +212,22 @@ struct RootTabView: View {
     }
 
     /// Hardware-keyboard commands shared by iPadOS and macOS.
+    /// Dismiss the search field on the platform keyboard command that exists.
+    ///
+    /// Only the desktop pointer-free shell offers an exit command; the touch
+    /// platforms dismiss search through the field itself, so this is a no-op there.
+    private struct SearchExitCommand: ViewModifier {
+        @Binding var isPresented: Bool
+
+        func body(content: Content) -> some View {
+            #if os(macOS)
+            content.onExitCommand { isPresented = false }
+            #else
+            content
+            #endif
+        }
+    }
+
     private var shortcutButtons: some View {
         ZStack {
             Button("Search") {
