@@ -360,6 +360,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
     steps:
       - name: Check out the default branch
@@ -401,3 +402,4 @@ jobs:
           git commit --no-verify -m "chore(feeds): synchronize release metadata for $VERSION" -m "$body"
           git pull --rebase origin main
           git push origin HEAD:main
+          gh workflow run pages-deploy.yml --ref main
