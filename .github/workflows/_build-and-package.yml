@@ -313,6 +313,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'status=$?; printf "Build script failed at line %s with status %s.\n" "$LINENO" "$status" >> "$RUNNER_TEMP/xcode-diagnostics.log"; cp "$RUNNER_TEMP/xcode-diagnostics.log" "$GITHUB_WORKSPACE/xcode-diagnostics.log" 2>/dev/null || true; printf "::error::build script failed at line %s with status %s\n" "$LINENO" "$status"' ERR
+          exec 2> >(tee -a "$RUNNER_TEMP/build-script.trace" >&2)
+          set -x
           # Compiler diagnostics are re-emitted as check annotations, which keeps
           # the failure readable without downloading the job log.
           annotate() {
@@ -403,6 +405,11 @@ jobs:
         if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         shell: bash
         run: |
+          if [[ -s "$RUNNER_TEMP/build-script.trace" ]]; then
+            tail -n 10 "$RUNNER_TEMP/build-script.trace" | while IFS= read -r line; do
+              printf '::error::trace: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done
+          fi
           if [[ -s "$RUNNER_TEMP/xcodebuild.log" ]]; then
             tail -n 8 "$RUNNER_TEMP/xcodebuild.log" | while IFS= read -r line; do
               printf '::error::xcode log: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
