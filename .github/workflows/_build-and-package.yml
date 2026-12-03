@@ -818,10 +818,20 @@ jobs:
         run: |
           set -euo pipefail
           args=(--allow-unsigned --expected-version "$VERSION" --build-number "$BUILD_NUMBER" --platform "$PLATFORM")
+          set +e
           if [[ "$PLATFORM" == "iOS" ]]; then
-            python3 Scripts/validate_ipa.py "${args[@]}" "$RUNNER_TEMP"/dist/*.ipa
+            output="$(python3 Scripts/validate_ipa.py "${args[@]}" "$RUNNER_TEMP"/dist/*.ipa 2>&1)"
           else
-            python3 Scripts/validate_ipa.py "${args[@]}" "$APP_PATH"
+            output="$(python3 Scripts/validate_ipa.py "${args[@]}" "$APP_PATH" 2>&1)"
+          fi
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if (( status != 0 )); then
+            printf '%s\n' "$output" | while IFS= read -r line; do
+              printf '::error::validation: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done
+            exit "$status"
           fi
 
       - name: Generate the software bill of materials
