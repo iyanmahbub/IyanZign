@@ -51,35 +51,14 @@ public enum IZCodeResources {
             if components.last == ".DS_Store" {
                 continue
             }
-            let values = try url.resourceValues(
-                forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+            try record(
+                url,
+                relative: relative,
+                algorithm: algorithm,
+                manager: manager,
+                files: &files,
+                modern: &modern
             )
-            if values.isSymbolicLink == true {
-                guard let target = try? manager.destinationOfSymbolicLink(atPath: url.path) else {
-                    continue
-                }
-                let data = Data(target.utf8)
-                files[relative] = Data(Insecure.SHA1.hash(data: data))
-                modern[relative] = [
-                    "hash": Data(IZDigest.hash(data, algorithm: algorithm)),
-                    "symlink": target
-                ]
-                continue
-            }
-            guard values.isRegularFile == true else {
-                continue
-            }
-            let data: Data
-            do {
-                data = try Data(contentsOf: url)
-            } catch {
-                throw IZError.io("resource \(relative) could not be read")
-            }
-            files[relative] = Data(Insecure.SHA1.hash(data: data))
-            modern[relative] = [
-                "hash": Data(Insecure.SHA1.hash(data: data)),
-                "hash2": IZDigest.hash(data, algorithm: algorithm)
-            ]
         }
         let plist: [String: Any] = [
             "files": files,
@@ -96,6 +75,50 @@ public enum IZCodeResources {
             throw IZError.signing("resource seal could not be encoded")
         }
     }
+
+    /// Hash one bundle entry into both the legacy and modern seal dictionaries.
+    ///
+    /// Symlinks are sealed by their target text, and anything that is not a
+    /// regular file is skipped so directories never enter the manifest.
+    private static func record(
+        _ url: URL,
+        relative: String,
+        algorithm: IZDigest.Algorithm,
+        manager: FileManager,
+        files: inout [String: Data],
+        modern: inout [String: [String: Any]]
+    ) throws {
+        let values = try url.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+        )
+        if values.isSymbolicLink == true {
+            guard let target = try? manager.destinationOfSymbolicLink(atPath: url.path) else {
+                return
+            }
+            let data = Data(target.utf8)
+            files[relative] = Data(Insecure.SHA1.hash(data: data))
+            modern[relative] = [
+                "hash": Data(IZDigest.hash(data, algorithm: algorithm)),
+                "symlink": target
+            ]
+            return
+        }
+        guard values.isRegularFile == true else {
+            return
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw IZError.io("resource \(relative) could not be read")
+        }
+        files[relative] = Data(Insecure.SHA1.hash(data: data))
+        modern[relative] = [
+            "hash": Data(Insecure.SHA1.hash(data: data)),
+            "hash2": IZDigest.hash(data, algorithm: algorithm)
+        ]
+    }
+
 
     private static var rules: [String: Any] {
         [

@@ -98,45 +98,27 @@ public actor IZAppleAuthenticationClient {
         let key = try await resolveWidgetKey()
         let srp = IZSRPClient()
         var state = State()
-        let initBody: [String: Any] = [
-            "accountName": account,
-            "a": srp.publicKeyPadded.base64EncodedString(),
-            "protocols": ["s2k", "s2k_fo"]
-        ]
-        let initResponse = try await post(
-            path: "signin/init",
-            body: initBody,
+        let challenge = try await startExchange(
+            account: account,
+            client: srp,
             widgetKey: key,
-            hashcash: nil,
             state: &state
         )
-        guard initResponse.isSuccess else {
-            throw failure(from: initResponse, fallback: "the account could not start sign-in")
-        }
-        let challenge = try Self.decodeChallenge(from: initResponse.body)
-        let salt = challenge.salt
-        let serverPublic = challenge.serverPublic
-        let iterations = challenge.iterations
-        let protocolName = challenge.protocolName
         let proof = try srp.process(
             account: account,
             password: password,
-            protocolName: protocolName,
-            salt: salt,
-            serverPublic: serverPublic,
-            iterations: iterations
+            protocolName: challenge.protocolName,
+            salt: challenge.salt,
+            serverPublic: challenge.serverPublic,
+            iterations: challenge.iterations
         )
         let hashcash = try await fetchHashcash(widgetKey: key, state: &state)
-        var completeBody: [String: Any] = [
-            "accountName": account,
-            "c": challenge.nonce,
-            "m1": proof.clientProof.base64EncodedString(),
-            "m2": proof.serverProof.base64EncodedString(),
-            "rememberMe": false
-        ]
-        if !trustTokens.isEmpty {
-            completeBody["trustTokens"] = trustTokens
-        }
+        let completeBody = completionBody(
+            account: account,
+            challenge: challenge,
+            proof: proof,
+            trustTokens: trustTokens
+        )
         let complete = try await post(
             path: "signin/complete?isRememberMeEnabled=false",
             body: completeBody,
@@ -144,20 +126,7 @@ public actor IZAppleAuthenticationClient {
             hashcash: hashcash,
             state: &state
         )
-        if complete.status == 401 {
-            throw IZError.authentication("the Apple ID or password is not correct")
-        }
-        if complete.status == 403 {
-            throw failure(from: complete, fallback: "the account is not permitted to sign in")
-        }
-        if complete.isSuccess, let received = serverProof(in: complete.body) {
-            guard IZSRPClient.verifyServerProof(received, expected: proof.serverProof) else {
-                throw IZError.authentication("the authentication service proof did not verify")
-            }
-        }
-        guard complete.isSuccess || complete.status == 409 else {
-            throw failure(from: complete, fallback: "sign-in failed with HTTP \(complete.status)")
-        }
+        try validateComplete(complete, expecting: proof.serverProof)
         if complete.isSuccess {
             let session = try makeSession(appleID: account, state: state)
             return .authenticated(session)
@@ -177,6 +146,81 @@ public actor IZAppleAuthenticationClient {
                 state: state
             )
         )
+    }
+
+    /// Open the password exchange and decode the server's challenge.
+    ///
+    /// The client public key is sent as base64 of its padded form, which is what
+    /// the service reconstructs the shared secret from.
+    private func startExchange(
+        account: String,
+        client: IZSRPClient,
+        widgetKey: String,
+        state: inout State
+    ) async throws -> Challenge {
+        let initBody: [String: Any] = [
+            "accountName": account,
+            "a": client.publicKeyPadded.base64EncodedString(),
+            "protocols": ["s2k", "s2k_fo"]
+        ]
+        let initResponse = try await post(
+            path: "signin/init",
+            body: initBody,
+            widgetKey: widgetKey,
+            hashcash: nil,
+            state: &state
+        )
+        guard initResponse.isSuccess else {
+            throw failure(from: initResponse, fallback: "the account could not start sign-in")
+        }
+        return try Self.decodeChallenge(from: initResponse.body)
+    }
+
+    /// Build the body that finishes the password exchange.
+    ///
+    /// Trust tokens are attached only when the caller supplied them, so an
+    /// account without remembered devices sends exactly the fields expected.
+    private func completionBody(
+        account: String,
+        challenge: Challenge,
+        proof: IZSRPClient.Proof,
+        trustTokens: [String]
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "accountName": account,
+            "c": challenge.nonce,
+            "m1": proof.clientProof.base64EncodedString(),
+            "m2": proof.serverProof.base64EncodedString(),
+            "rememberMe": false
+        ]
+        if !trustTokens.isEmpty {
+            body["trustTokens"] = trustTokens
+        }
+        return body
+    }
+
+    /// Reject a completion response that failed or whose proof does not verify.
+    ///
+    /// The server proof is checked before the response is trusted, so a tampered
+    /// reply cannot be mistaken for a completed sign-in.
+    private func validateComplete(
+        _ complete: IZHTTPResponse,
+        expecting serverProof: Data
+    ) throws {
+        if complete.status == 401 {
+            throw IZError.authentication("the Apple ID or password is not correct")
+        }
+        if complete.status == 403 {
+            throw failure(from: complete, fallback: "the account is not permitted to sign in")
+        }
+        if complete.isSuccess, let received = self.serverProof(in: complete.body) {
+            guard IZSRPClient.verifyServerProof(received, expected: serverProof) else {
+                throw IZError.authentication("the authentication service proof did not verify")
+            }
+        }
+        guard complete.isSuccess || complete.status == 409 else {
+            throw failure(from: complete, fallback: "sign-in failed with HTTP \(complete.status)")
+        }
     }
 
     /// Park an authenticated password exchange until the second factor arrives.
@@ -306,14 +350,12 @@ public actor IZAppleAuthenticationClient {
             state: &pendingState.state
         )
         let object = (try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]) ?? [:]
-        let security = object["securityCode"] as? [String: Any]
-        let validFlag = security?["valid"] as? Bool ?? false
-        let hasFreshToken = pendingState.state.sessionToken != nil
-            && pendingState.state.sessionToken != priorToken
-        let valid = response.status == 204
-            || response.isSuccess
-            || (response.status == 409 && (validFlag || hasFreshToken))
-        guard valid else {
+        guard Self.acceptedCode(
+            response,
+            object: object,
+            priorToken: priorToken,
+            currentToken: pendingState.state.sessionToken
+        ) else {
             let message = serviceError(in: object) ?? "the verification code was not accepted"
             throw IZError.authentication(message)
         }
@@ -333,6 +375,29 @@ public actor IZAppleAuthenticationClient {
         let session = try makeSession(appleID: pending.appleID, state: pendingState.state)
         pendingStates[pending.id] = nil
         return session
+    }
+
+    /// Whether a verification response counts as an accepted code.
+    ///
+    /// A conflict is accepted only when the payload marks the code valid or when
+    /// the reply rotated the session token, which is how a fresh token proves a
+    /// successful exchange even without an explicit flag.
+    private static func acceptedCode(
+        _ response: IZHTTPResponse,
+        object: [String: Any],
+        priorToken: String?,
+        currentToken: String?
+    ) -> Bool {
+        if response.status == 204 || response.isSuccess {
+            return true
+        }
+        guard response.status == 409 else {
+            return false
+        }
+        let security = object["securityCode"] as? [String: Any]
+        let validFlag = security?["valid"] as? Bool ?? false
+        let rotated = currentToken != nil && currentToken != priorToken
+        return validFlag || rotated
     }
 
     // MARK: - Saved sessions

@@ -76,7 +76,7 @@ public actor IZDeveloperProvisioningCoordinator {
         guard !deviceUDID.isEmpty else {
             throw IZError.invalidInput("the device identifier is required")
         }
-        let portal = try await authorizedPortal(session: session, teamIdentifier: teamIdentifier)
+        let (portal, team) = try await authorizedPortal(session: session, teamIdentifier: teamIdentifier)
         let quota = IZAppIDQuotaManager(
             portal: portal,
             ledgerURL: ledgerURL,
@@ -137,7 +137,7 @@ public actor IZDeveloperProvisioningCoordinator {
     private func authorizedPortal(
         session: IZAppleSession,
         teamIdentifier: String?
-    ) async throws -> IZDeveloperPortalClient {
+    ) async throws -> (IZDeveloperPortalClient, IZPortalTeam) {
         let directoryServices = session.directoryServicesIdentifier.isEmpty
             ? session.appleID
             : session.directoryServicesIdentifier
@@ -165,9 +165,8 @@ public actor IZDeveloperProvisioningCoordinator {
             teamName: team.name
         )
         await portal.update(credentials: scoped)
-        return portal
+        return (portal, team)
     }
-
 
     private func matchingCertificate(
         issued: Data,

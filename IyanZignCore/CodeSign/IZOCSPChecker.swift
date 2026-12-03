@@ -195,32 +195,7 @@ public struct IZLiveOcspChecker: IZOcspChecking {
         guard fields.count >= 2 else {
             throw IZError.protocolViolation("certificate status response carries no payload")
         }
-        let responseBytes = try fields[1].children()
-        guard let explicit = responseBytes.first else {
-            throw IZError.protocolViolation("certificate status response is truncated")
-        }
-        let wrapper = try explicit.children()
-        guard wrapper.count >= 2, wrapper[0].tagNumber == 0x04 else {
-            throw IZError.protocolViolation("certificate status payload is malformed")
-        }
-        let basic = try IZDER.parseSingle(wrapper[1].content)
-        let basicFields = try basic.children()
-        guard let responseData = basicFields.first else {
-            throw IZError.protocolViolation("basic certificate status response is empty")
-        }
-        let signatureVerified = try verifySignature(basicFields: basicFields)
-        let parts = try responseData.children()
-        guard let responses = parts.first(where: { $0.tag == IZDER.Universal.sequence }) else {
-            throw IZError.protocolViolation("certificate status response lists nothing")
-        }
-        let singles = try IZDER.parse(responses.content)
-        guard let single = singles.first else {
-            throw IZError.protocolViolation("certificate status response has no entry")
-        }
-        let entry = try single.children()
-        guard entry.count >= 2 else {
-            throw IZError.protocolViolation("certificate status entry is truncated")
-        }
+        let (basicFields, entry, signatureVerified) = try unwrap(fields: fields)
         switch entry[1].tagNumber {
         case 0:
             return Decoded(
@@ -253,6 +228,46 @@ public struct IZLiveOcspChecker: IZOcspChecking {
             )
         }
     }
+
+    /// Peel the explicit envelope down to the signature, the entry, and the signer.
+    ///
+    /// Each nesting level is a separate ASN.1 wrapper, so every hop is validated
+    /// before the next is read rather than trusting the length of the chain.
+    private static func unwrap(
+        fields: [IZDERNode]
+    ) throws -> (basicFields: [IZDERNode], entry: [IZDERNode], signatureVerified: Bool) {
+        guard fields.count >= 2 else {
+            throw IZError.protocolViolation("certificate status response carries no payload")
+        }
+        let responseBytes = try fields[1].children()
+        guard let explicit = responseBytes.first else {
+            throw IZError.protocolViolation("certificate status response is truncated")
+        }
+        let wrapper = try explicit.children()
+        guard wrapper.count >= 2, wrapper[0].tagNumber == 0x04 else {
+            throw IZError.protocolViolation("certificate status payload is malformed")
+        }
+        let basic = try IZDER.parseSingle(wrapper[1].content)
+        let basicFields = try basic.children()
+        guard let responseData = basicFields.first else {
+            throw IZError.protocolViolation("basic certificate status response is empty")
+        }
+        let signatureVerified = try verifySignature(basicFields: basicFields)
+        let parts = try responseData.children()
+        guard let responses = parts.first(where: { $0.tag == IZDER.Universal.sequence }) else {
+            throw IZError.protocolViolation("certificate status response lists nothing")
+        }
+        let singles = try IZDER.parse(responses.content)
+        guard let single = singles.first else {
+            throw IZError.protocolViolation("certificate status response has no entry")
+        }
+        let entry = try single.children()
+        guard entry.count >= 2 else {
+            throw IZError.protocolViolation("certificate status entry is truncated")
+        }
+        return (basicFields, entry, signatureVerified)
+    }
+
 
     private static func revocationDetails(_ node: IZDERNode) throws -> (date: Date?, reason: String?) {
         let children = try node.children()

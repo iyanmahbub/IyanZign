@@ -365,46 +365,68 @@ public actor IZAppSigner {
                 guard ["framework", "appex", "app", "xpc"].contains(ext) else {
                     continue
                 }
-                let infoURL = entry.appendingPathComponent("Info.plist")
-                guard let infoData = try? Data(contentsOf: infoURL),
-                      let info = try? PropertyListSerialization.propertyList(
-                          from: infoData,
-                          format: nil
-                      ) as? [String: Any],
-                      let executable = info["CFBundleExecutable"] as? String else {
-                    throw IZError.signing("nested code \(entry.lastPathComponent) has no executable")
-                }
-                let identifier = info["CFBundleIdentifier"] as? String
-                    ?? entry.deletingPathExtension().lastPathComponent
-                try removeStaleSignature(in: entry)
-                let nestedEntitlements = nestedEntitlements(in: entry)
-                try signNestedCode(
-                    in: entry,
+                try signBundle(
+                    entry,
                     identity: identity,
                     algorithm: algorithm,
                     adHoc: adHoc,
                     into: &counters
                 )
-                let executableURL = entry.appendingPathComponent(executable)
-                let resources = try resourceSeal(
-                    bundle: entry,
-                    executable: executable,
-                    algorithm: algorithm
-                )
-                counters.slices += try signBinary(
-                    at: executableURL,
-                    identifier: identifier,
-                    isMain: true,
-                    identity: identity,
-                    entitlements: nestedEntitlements,
-                    algorithm: algorithm,
-                    adHoc: adHoc,
-                    resourceDirectoryDigest: IZDigest.hash(resources, algorithm: algorithm)
-                )
-                counters.binaries += 1
             }
         }
     }
+
+    /// Sign one nested bundle from the inside out.
+    ///
+    /// The nested code is sealed first, then the executable is signed with a
+    /// resource digest that covers the seal, which is the order the platform
+    /// validates after installation.
+    private func signBundle(
+        _ entry: URL,
+        identity: IZCryptoIdentity?,
+        algorithm: IZDigest.Algorithm,
+        adHoc: Bool,
+        into counters: inout Counters
+    ) throws {
+        let infoURL = entry.appendingPathComponent("Info.plist")
+        guard let infoData = try? Data(contentsOf: infoURL),
+              let info = try? PropertyListSerialization.propertyList(
+                  from: infoData,
+                  format: nil
+              ) as? [String: Any],
+              let executable = info["CFBundleExecutable"] as? String else {
+            throw IZError.signing("nested code \(entry.lastPathComponent) has no executable")
+        }
+        let identifier = info["CFBundleIdentifier"] as? String
+            ?? entry.deletingPathExtension().lastPathComponent
+        try removeStaleSignature(in: entry)
+        let nestedEntitlements = nestedEntitlements(in: entry)
+        try signNestedCode(
+            in: entry,
+            identity: identity,
+            algorithm: algorithm,
+            adHoc: adHoc,
+            into: &counters
+        )
+        let executableURL = entry.appendingPathComponent(executable)
+        let resources = try resourceSeal(
+            bundle: entry,
+            executable: executable,
+            algorithm: algorithm
+        )
+        counters.slices += try signBinary(
+            at: executableURL,
+            identifier: identifier,
+            isMain: true,
+            identity: identity,
+            entitlements: nestedEntitlements,
+            algorithm: algorithm,
+            adHoc: adHoc,
+            resourceDirectoryDigest: IZDigest.hash(resources, algorithm: algorithm)
+        )
+        counters.binaries += 1
+    }
+
 
     private func resourceSeal(
         bundle: URL,
@@ -458,61 +480,90 @@ public actor IZAppSigner {
         var rewritten: [(slice: IZMachOSlice, data: Data)] = []
         for slice in slices {
             let sliceBytes = binary.subdata(in: slice.offset..<(slice.offset + slice.length))
-            let clean = try IZMachO.strippingSignature(from: sliceBytes)
-            let padded = Self.padded(clean, alignment: IZMachO.signatureAlignment)
-            let request = IZCodeDirectoryRequest(
+            let padded = try sealedSlice(
+                sliceBytes,
+                url: url,
                 identifier: identifier,
-                teamIdentifier: identity?.teamIdentifier,
+                isMain: isMain,
+                identity: identity,
+                entitlements: entitlements,
                 algorithm: algorithm,
-                executableSegmentOffset: 0,
-                executableSegmentLength: padded.count,
-                isMainExecutable: isMain
-            )
-            let directory = try IZCodeDirectory.build(
-                request,
-                slice: padded,
-                codeLimit: padded.count,
-                flags: adHoc ? IZCodeDirectory.flagAdHoc : 0,
+                adHoc: adHoc,
                 resourceDirectoryDigest: resourceDirectoryDigest
             )
-            var blobs: [IZCodeDirectory.Slot: Data] = [
-                .codeDirectory: directory
-            ]
-            if let resourceDirectoryDigest {
-                let resources = try resourceSeal(
-                    bundle: url.deletingLastPathComponent(),
-                    executable: url.lastPathComponent,
-                    algorithm: algorithm
-                )
-                guard IZDigest.equals(
-                    IZDigest.hash(resources, algorithm: algorithm),
-                    resourceDirectoryDigest
-                ) else {
-                    throw IZError.signing("resource seal changed while the bundle was being signed")
-                }
-                blobs[.resourceDirectory] = resources
-            }
-            if let entitlements {
-                blobs[.entitlements] = IZCodeDirectory.entitlements(entitlements)
-                blobs[.derEntitlements] = try IZCodeDirectory.derEntitlements(entitlements)
-            }
-            let prefix = try IZCodeDirectory.superBlob(blobs)
-            var signature = prefix
-            if !adHoc, let identity {
-                let cms = try IZCMSSigner.detachedSignature(
-                    content: prefix,
-                    identity: identity,
-                    algorithm: algorithm
-                )
-                blobs[.signature] = IZCodeDirectory.signatureBlob(cms: cms)
-                signature = try IZCodeDirectory.superBlob(blobs)
-            }
-            rewritten.append((slice, try IZMachO.embedding(signature, in: padded)))
+            rewritten.append((slice, padded))
         }
         let output = try IZMachO.universal(slices: rewritten)
         try output.write(to: url, options: .atomic)
         return slices.count
     }
+
+    /// Seal one thin slice and embed its signature.
+    ///
+    /// The resource directory is re-sealed here and compared with the digest the
+    /// caller supplied, so a bundle mutated mid-signature is rejected rather
+    /// than sealed with a digest that no longer matches.
+    private func sealedSlice(
+        _ sliceBytes: Data,
+        url: URL,
+        identifier: String,
+        isMain: Bool,
+        identity: IZCryptoIdentity?,
+        entitlements: [String: Any]?,
+        algorithm: IZDigest.Algorithm,
+        adHoc: Bool,
+        resourceDirectoryDigest: Data?
+    ) throws -> Data {
+        let clean = try IZMachO.strippingSignature(from: sliceBytes)
+        let padded = Self.padded(clean, alignment: IZMachO.signatureAlignment)
+        let request = IZCodeDirectoryRequest(
+            identifier: identifier,
+            teamIdentifier: identity?.teamIdentifier,
+            algorithm: algorithm,
+            executableSegmentOffset: 0,
+            executableSegmentLength: padded.count,
+            isMainExecutable: isMain
+        )
+        let directory = try IZCodeDirectory.build(
+            request,
+            slice: padded,
+            codeLimit: padded.count,
+            flags: adHoc ? IZCodeDirectory.flagAdHoc : 0,
+            resourceDirectoryDigest: resourceDirectoryDigest
+        )
+        var blobs: [IZCodeDirectory.Slot: Data] = [.codeDirectory: directory]
+        if let resourceDirectoryDigest {
+            let resources = try resourceSeal(
+                bundle: url.deletingLastPathComponent(),
+                executable: url.lastPathComponent,
+                algorithm: algorithm
+            )
+            guard IZDigest.equals(
+                IZDigest.hash(resources, algorithm: algorithm),
+                resourceDirectoryDigest
+            ) else {
+                throw IZError.signing("resource seal changed while the bundle was being signed")
+            }
+            blobs[.resourceDirectory] = resources
+        }
+        if let entitlements {
+            blobs[.entitlements] = IZCodeDirectory.entitlements(entitlements)
+            blobs[.derEntitlements] = try IZCodeDirectory.derEntitlements(entitlements)
+        }
+        let prefix = try IZCodeDirectory.superBlob(blobs)
+        var signature = prefix
+        if !adHoc, let identity {
+            let cms = try IZCMSSigner.detachedSignature(
+                content: prefix,
+                identity: identity,
+                algorithm: algorithm
+            )
+            blobs[.signature] = IZCodeDirectory.signatureBlob(cms: cms)
+            signature = try IZCodeDirectory.superBlob(blobs)
+        }
+        return try IZMachO.embedding(signature, in: padded)
+    }
+
 
     /// Repack an unpacked package. Every entry beside `Payload` — symbols,
     /// Swift support libraries, metadata — is written back unchanged.

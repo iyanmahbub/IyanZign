@@ -128,7 +128,6 @@ public struct IZCryptoIdentity: @unchecked Sendable {
         throw IZError.notFound("the keychain did not pair the issued certificate with its key")
     }
 
-
     /// Whether the certificate is inside its validity window.
     public func isValid(at date: Date = Date()) -> Bool {
         facts.isValid(at: date)
