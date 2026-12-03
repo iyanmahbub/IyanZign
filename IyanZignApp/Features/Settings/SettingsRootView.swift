@@ -26,6 +26,24 @@ struct IZSettingsHubView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                NavigationLink {
+                    ThemeAndIconPickerView()
+                } label: {
+                    Label("Theme & icon", systemImage: "paintbrush")
+                }
+                NavigationLink {
+                    LanguageAndAccessibilityView()
+                } label: {
+                    Label("Language & accessibility", systemImage: "accessibility")
+                }
+                NavigationLink {
+                    IZTabCustomizationView()
+                } label: {
+                    Label("Tabs", systemImage: "rectangle.stack")
+                }
+                LabeledContent("Visible tabs", value: "\(preferences.visibleRoutes.count) of \(IZRoute.tabs.count)")
+            }
             Section("Device") {
                 NavigationLink {
                     DeviceLinkSettingsView()
@@ -63,24 +81,6 @@ struct IZSettingsHubView: View {
                 }
                 LabeledContent("Channel", value: automation.channel.title)
                 LabeledContent("Version", value: automation.currentVersion)
-            }
-            Section("Appearance") {
-                NavigationLink {
-                    ThemeAndIconPickerView()
-                } label: {
-                    Label("Theme & icon", systemImage: "paintbrush")
-                }
-                NavigationLink {
-                    LanguageAndAccessibilityView()
-                } label: {
-                    Label("Language & accessibility", systemImage: "accessibility")
-                }
-                NavigationLink {
-                    IZTabCustomizationView()
-                } label: {
-                    Label("Tabs", systemImage: "rectangle.stack")
-                }
-                LabeledContent("Visible tabs", value: "\(preferences.visibleRoutes.count) of \(IZRoute.tabs.count)")
             }
             Section("Signing") {
                 NavigationLink {

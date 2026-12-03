@@ -90,7 +90,9 @@ def main(argv: list[str]) -> int:
         (
             path
             for path in directory.iterdir()
-            if path.is_file() and path.suffix in {".ips", ".crash"}
+            if path.is_file()
+            and path.suffix in {".ips", ".crash"}
+            and path.name.startswith("IyanZign")
         ),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
