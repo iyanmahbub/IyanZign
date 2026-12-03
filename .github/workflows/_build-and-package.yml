@@ -393,12 +393,13 @@ jobs:
               fi
               test_destination="platform=iOS Simulator,name=$simulator"
             fi
-            test_args=()
             if [[ -n "$ONLY_TESTING" ]]; then
-              test_args=(-only-testing "$ONLY_TESTING")
+              invoke "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
+                -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test -only-testing "$ONLY_TESTING"
+            else
+              invoke "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
+                -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test
             fi
-            invoke "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
-              -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test "${test_args[@]}"
           fi
 
       - name: Surface test diagnostics
