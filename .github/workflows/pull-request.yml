@@ -17,6 +17,19 @@ on:
       - reopened
       - edited
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Which jobs to run manually.
+        type: choice
+        options:
+          - all
+          - build
+          - ui-smoke
+        default: all
+      only-testing:
+        description: Optional XCTest identifier for the UI smoke job.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -239,6 +252,7 @@ jobs:
   build-ios:
     name: iOS and iPadOS
     needs: governance
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'all' || inputs.scope == 'build' }}
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
@@ -250,6 +264,7 @@ jobs:
   ui-smoke-ios:
     name: iOS and iPadOS / UI smoke
     needs: governance
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'all' || inputs.scope == 'ui-smoke' }}
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: iOS
@@ -259,10 +274,12 @@ jobs:
       lint: false
       upload-artifacts: true
       artifact-name: iyanzign-ui-smoke
+      only-testing: ${{ inputs.only-testing }}
 
   build-macos:
     name: macOS
     needs: governance
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'all' || inputs.scope == 'build' }}
     uses: ./.github/workflows/_build-and-package.yml
     with:
       platform: macOS

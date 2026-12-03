@@ -70,6 +70,10 @@ on:
         description: Build an unsigned sideload-ready package when no signing certificate is configured.
         type: boolean
         default: false
+      only-testing:
+        description: Optional XCTest identifier to run instead of the full test suite.
+        type: string
+        default: ""
       version-suffix:
         description: Suffix appended to artifact file names, for example -nightly.42.
         type: string
@@ -304,6 +308,7 @@ jobs:
           DERIVED_DATA: ${{ runner.temp }}/DerivedData
           ARCHIVE_PATH: ${{ runner.temp }}/IyanZign.xcarchive
           REPORTS_DIR: ${{ runner.temp }}/Reports
+          ONLY_TESTING: ${{ inputs.only-testing }}
         shell: bash
         run: |
           set -euo pipefail
@@ -385,8 +390,12 @@ jobs:
               fi
               test_destination="platform=iOS Simulator,name=$simulator"
             fi
+            test_args=()
+            if [[ -n "$ONLY_TESTING" ]]; then
+              test_args=(-only-testing "$ONLY_TESTING")
+            fi
             invoke "${root_flag[@]}" "${flags[@]}" -destination "$test_destination" \
-              -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test
+              -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test "${test_args[@]}"
           fi
 
       - name: Surface test diagnostics
