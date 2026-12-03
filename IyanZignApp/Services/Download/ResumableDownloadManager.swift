@@ -74,7 +74,8 @@ actor IZPackageDownloader {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         let resumeData = try? Data(contentsOf: resumeURL)
         let result = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result<URL, Error>, Error>) in
+            typealias DownloadContinuation = CheckedContinuation<Result<URL, Error>, Error>
+            try await withCheckedThrowingContinuation { (continuation: DownloadContinuation) in
                 let delegate = IZDownloadSessionDelegate(
                     onProgress: onProgress
                 ) { outcome in

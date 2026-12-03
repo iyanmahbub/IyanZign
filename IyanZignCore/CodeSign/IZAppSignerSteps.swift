@@ -14,7 +14,7 @@ extension IZAppSigner {
 
     /// Copy the profile beside the bundle's identifiers directory, which is
     /// where a provisioned application keeps `embedded.mobileprovision`.
-    private func embed(profile: Data, in bundle: URL) throws {
+    func embed(profile: Data, in bundle: URL) throws {
         try profile.write(
             to: bundle.appendingPathComponent("embedded.mobileprovision"),
             options: .atomic
@@ -32,7 +32,7 @@ extension IZAppSigner {
         let entitlements: Data?
     }
 
-    private func makeWorkingDirectory() throws -> URL {
+    func makeWorkingDirectory() throws -> URL {
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("iyanzign-signing-\(UUID().uuidString)")
         do {
@@ -52,7 +52,7 @@ extension IZAppSigner {
         let bundle: URL
     }
 
-    private func unpack(_ package: URL, into workRoot: URL) throws -> Unpacked {
+    func unpack(_ package: URL, into workRoot: URL) throws -> Unpacked {
         let data: Data
         do {
             data = try Data(contentsOf: package)
@@ -82,7 +82,7 @@ extension IZAppSigner {
         )
     }
 
-    private func validate(
+    func validate(
         profile: IZProvisioningProfile,
         facts: IZBundleFacts,
         identity: IZCryptoIdentity
@@ -113,7 +113,7 @@ extension IZAppSigner {
         ]
     }
 
-    private func signBundle(
+    func signBundle(
         at bundle: URL,
         facts: IZBundleFacts,
         identity: IZCryptoIdentity?,
@@ -209,7 +209,7 @@ extension IZAppSigner {
     /// The nested code is sealed first, then the executable is signed with a
     /// resource digest that covers the seal, which is the order the platform
     /// validates after installation.
-    private func signNestedBundle(
+    func signNestedBundle(
         _ entry: URL,
         identity: IZCryptoIdentity?,
         algorithm: IZDigest.Algorithm,
@@ -292,7 +292,7 @@ extension IZAppSigner {
     }
 
     // swiftlint:disable:next function_parameter_count
-    private func signBinary(
+    func signBinary(
         at url: URL,
         identifier: String,
         isMain: Bool,
@@ -404,7 +404,7 @@ extension IZAppSigner {
 
     /// Repack an unpacked package. Every entry beside `Payload` — symbols,
     /// Swift support libraries, metadata — is written back unchanged.
-    private func repack(payload: Unpacked, to output: URL) throws -> Int {
+    func repack(payload: Unpacked, to output: URL) throws -> Int {
         let archive = try IZArchive.archive(directoryAt: payload.root)
         do {
             try fileManager.createDirectory(
