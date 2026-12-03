@@ -10,105 +10,6 @@
 import CryptoKit
 import Foundation
 
-/// Phone number that can receive a second-factor code.
-public struct IZTrustedPhone: Codable, Sendable, Equatable, Hashable, Identifiable {
-    public let id: Int
-    public let numberWithDialCode: String
-    public let obfuscatedNumber: String?
-    public let pushMode: String?
-    public let nonFTEU: Bool
-
-    public init(
-        id: Int,
-        numberWithDialCode: String,
-        obfuscatedNumber: String? = nil,
-        pushMode: String? = nil,
-        nonFTEU: Bool = false
-    ) {
-        self.id = id
-        self.numberWithDialCode = numberWithDialCode
-        self.obfuscatedNumber = obfuscatedNumber
-        self.pushMode = pushMode
-        self.nonFTEU = nonFTEU
-    }
-}
-
-/// A sign-in that has passed the password proof and needs a second factor.
-public struct IZApplePendingSession: Codable, Sendable, Equatable, Identifiable {
-    public let id: UUID
-    public let appleID: String
-    public let accountCountry: String?
-    public var trustedPhones: [IZTrustedPhone]
-    public var canUseTrustedDevice: Bool
-
-    public init(
-        id: UUID = UUID(),
-        appleID: String,
-        accountCountry: String? = nil,
-        trustedPhones: [IZTrustedPhone] = [],
-        canUseTrustedDevice: Bool = true
-    ) {
-        self.id = id
-        self.appleID = appleID
-        self.accountCountry = accountCountry
-        self.trustedPhones = trustedPhones
-        self.canUseTrustedDevice = canUseTrustedDevice
-    }
-}
-
-/// Authenticated Apple account material.
-public struct IZAppleSession: Codable, Sendable, Equatable {
-    public let appleID: String
-    public let sessionToken: String
-    public let directoryServicesIdentifier: String
-    public let accountCountry: String?
-    public let trustToken: String?
-    public let cookies: [String: String]
-    public let authHeaders: [String: String]
-
-    public init(
-        appleID: String,
-        sessionToken: String,
-        directoryServicesIdentifier: String,
-        accountCountry: String? = nil,
-        trustToken: String? = nil,
-        cookies: [String: String] = [:],
-        authHeaders: [String: String] = [:]
-    ) {
-        self.appleID = appleID
-        self.sessionToken = sessionToken
-        self.directoryServicesIdentifier = directoryServicesIdentifier
-        self.accountCountry = accountCountry
-        self.trustToken = trustToken
-        self.cookies = cookies
-        self.authHeaders = authHeaders
-    }
-
-    /// Credentials for the developer services API.
-    public func portalCredentials(teamIdentifier: String, teamName: String) -> IZPortalCredentials {
-        IZPortalCredentials(
-            appleID: appleID,
-            directoryServicesIdentifier: directoryServicesIdentifier,
-            sessionToken: sessionToken,
-            teamIdentifier: teamIdentifier,
-            teamName: teamName
-        )
-    }
-}
-
-/// Result of the password step.
-public enum IZAppleSignInResult: Sendable, Equatable {
-    case authenticated(IZAppleSession)
-    case requiresTwoFactor(IZApplePendingSession)
-}
-
-/// Whether a saved session is still usable.
-public enum IZAppleSessionState: String, Sendable {
-    case valid
-    case requiresTwoFactor
-    case expired
-}
-
 /// Apple account authentication client.
 public actor IZAppleAuthenticationClient {
     /// Authentication service root.
@@ -121,6 +22,39 @@ public actor IZAppleAuthenticationClient {
         var dsid: String?
         var sessionToken: String?
         var trustToken: String?
+    }
+
+    /// Password challenge decoded from the sign-in handshake.
+    private struct Challenge {
+        let salt: Data
+        let serverPublic: Data
+        let iterations: Int
+        let protocolName: String
+        let nonce: Any
+    }
+
+    /// Decode the challenge fields a sign-in handshake must carry.
+    ///
+    /// The nonce is passed through untouched because its shape is opaque; every
+    /// other field is validated here so the caller can rely on it.
+    private static func decodeChallenge(from data: Data) throws -> Challenge {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let saltText = object["salt"] as? String,
+              let salt = Data(base64Encoded: saltText),
+              let serverText = object["b"] as? String,
+              let serverPublic = Data(base64Encoded: serverText),
+              let iterations = object["iteration"] as? Int,
+              let protocolName = object["protocol"] as? String,
+              let nonce = object["c"] else {
+            throw IZError.protocolViolation("the password challenge is incomplete")
+        }
+        return Challenge(
+            salt: salt,
+            serverPublic: serverPublic,
+            iterations: iterations,
+            protocolName: protocolName,
+            nonce: nonce
+        )
     }
 
     private struct PendingState {
@@ -179,16 +113,11 @@ public actor IZAppleAuthenticationClient {
         guard initResponse.isSuccess else {
             throw failure(from: initResponse, fallback: "the account could not start sign-in")
         }
-        guard let object = try? JSONSerialization.jsonObject(with: initResponse.body) as? [String: Any],
-              let saltText = object["salt"] as? String,
-              let salt = Data(base64Encoded: saltText),
-              let serverText = object["b"] as? String,
-              let serverPublic = Data(base64Encoded: serverText),
-              let iterations = object["iteration"] as? Int,
-              let protocolName = object["protocol"] as? String,
-              let challenge = object["c"] else {
-            throw IZError.protocolViolation("the password challenge is incomplete")
-        }
+        let challenge = try Self.decodeChallenge(from: initResponse.body)
+        let salt = challenge.salt
+        let serverPublic = challenge.serverPublic
+        let iterations = challenge.iterations
+        let protocolName = challenge.protocolName
         let proof = try srp.process(
             account: account,
             password: password,
@@ -200,7 +129,7 @@ public actor IZAppleAuthenticationClient {
         let hashcash = try await fetchHashcash(widgetKey: key, state: &state)
         var completeBody: [String: Any] = [
             "accountName": account,
-            "c": challenge,
+            "c": challenge.nonce,
             "m1": proof.clientProof.base64EncodedString(),
             "m2": proof.serverProof.base64EncodedString(),
             "rememberMe": false
@@ -238,6 +167,30 @@ public actor IZAppleAuthenticationClient {
         guard authType == "hsa2" || authType == "hsa" else {
             throw IZError.unsupported("this account uses an unsupported second factor")
         }
+        return .requiresTwoFactor(
+            stashPending(
+                account: account,
+                password: password,
+                challenge: challenge,
+                client: srp,
+                proof: proof,
+                state: state
+            )
+        )
+    }
+
+    /// Park an authenticated password exchange until the second factor arrives.
+    ///
+    /// The password is held only in memory, keyed by the pending identifier, and
+    /// is discarded as soon as the code is accepted or the entry is dropped.
+    private func stashPending(
+        account: String,
+        password: String,
+        challenge: Challenge,
+        client: IZSRPClient,
+        proof: IZSRPClient.Proof,
+        state: State
+    ) -> IZApplePendingSession {
         let pending = IZApplePendingSession(
             appleID: account,
             accountCountry: state.accountCountry
@@ -245,15 +198,15 @@ public actor IZAppleAuthenticationClient {
         pendingStates[pending.id] = PendingState(
             pending: pending,
             password: password,
-            protocolName: protocolName,
-            salt: salt,
-            serverPublic: serverPublic,
-            iterations: iterations,
-            client: srp,
+            protocolName: challenge.protocolName,
+            salt: challenge.salt,
+            serverPublic: challenge.serverPublic,
+            iterations: challenge.iterations,
+            client: client,
             proof: proof,
             state: state
         )
-        return .requiresTwoFactor(pending)
+        return pending
     }
 
     // MARK: - Second factor
@@ -548,13 +501,21 @@ public actor IZAppleAuthenticationClient {
     }
 
     private func absorb(_ response: IZHTTPResponse, into state: inout State) {
-        for name in [
+        absorbHeaders(response, into: &state)
+        absorbCookies(response, into: &state)
+        absorbBody(response, into: &state)
+    }
+
+    /// Keep the session headers the following steps must resend.
+    private func absorbHeaders(_ response: IZHTTPResponse, into state: inout State) {
+        let carried = [
             "scnt",
             "x-apple-auth-attributes",
             "x-apple-id-session-id",
             "x-apple-session-token",
             "x-apple-id-account-country"
-        ] {
+        ]
+        for name in carried {
             if let value = response.headers[name], !value.isEmpty {
                 state.headers[name] = value
             }
@@ -571,6 +532,10 @@ public actor IZAppleAuthenticationClient {
         if let sessionID = response.headers["x-apple-id-session-id"] {
             state.headers["x-apple-id-session-id"] = sessionID
         }
+    }
+
+    /// Apply the cookie header, treating an empty value as a deletion.
+    private func absorbCookies(_ response: IZHTTPResponse, into state: inout State) {
         let fields = ["Set-Cookie": response.headers["set-cookie"] ?? ""]
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url(""))
         for cookie in cookies {
@@ -580,17 +545,22 @@ public actor IZAppleAuthenticationClient {
                 state.cookies[cookie.name] = cookie.value
             }
         }
-        if let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any] {
-            if let dsid = object["dsid"] as? String, !dsid.isEmpty {
-                state.dsid = dsid
-            } else if let dsid = object["dsid"] as? Int {
-                state.dsid = String(dsid)
-            } else if let dsid = object["directoryServicesIdentifier"] as? String {
-                state.dsid = dsid
-            }
-            if let token = object["myacinfo"] as? String, !token.isEmpty {
-                state.cookies["myacinfo"] = token
-            }
+    }
+
+    /// Read the identifiers a JSON body may report, in string or numeric form.
+    private func absorbBody(_ response: IZHTTPResponse, into state: inout State) {
+        guard let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any] else {
+            return
+        }
+        if let dsid = object["dsid"] as? String, !dsid.isEmpty {
+            state.dsid = dsid
+        } else if let dsid = object["dsid"] as? Int {
+            state.dsid = String(dsid)
+        } else if let dsid = object["directoryServicesIdentifier"] as? String {
+            state.dsid = dsid
+        }
+        if let token = object["myacinfo"] as? String, !token.isEmpty {
+            state.cookies["myacinfo"] = token
         }
     }
 

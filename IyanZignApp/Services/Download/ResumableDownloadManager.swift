@@ -112,36 +112,56 @@ actor IZPackageDownloader {
         }
         switch result {
         case let .success(temporary):
-            defer {
-                try? FileManager.default.removeItem(at: temporary)
-                try? FileManager.default.removeItem(at: resumeURL)
-            }
-            let size = try Self.size(of: temporary)
-            guard size >= Self.minimumPayloadSize else {
-                throw IZError.signing("the download is too small to be a package")
-            }
-            guard size <= Self.maximumPayloadSize else {
-                throw IZError.signing("the download is larger than the engine accepts")
-            }
-            try FileManager.default.createDirectory(
-                at: destination.deletingLastPathComponent(),
+            return try adopt(temporary, into: destination, resumeURL: resumeURL)
+        case let .failure(error):
+            throw Self.stashResumeData(error, resumeURL: resumeURL, directory: resumeDirectory)
+        }
+    }
+
+    /// Validate a downloaded payload and move it into its final location.
+    ///
+    /// The temporary copy is removed on every path, so a rejected package never
+    /// leaves an orphan behind, and a resumed download never keeps stale bytes.
+    private func adopt(_ temporary: URL, into destination: URL, resumeURL: URL) throws -> URL {
+        defer {
+            try? FileManager.default.removeItem(at: temporary)
+            try? FileManager.default.removeItem(at: resumeURL)
+        }
+        let size = try Self.size(of: temporary)
+        guard size >= Self.minimumPayloadSize else {
+            throw IZError.signing("the download is too small to be a package")
+        }
+        guard size <= Self.maximumPayloadSize else {
+            throw IZError.signing("the download is larger than the engine accepts")
+        }
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.moveItem(at: temporary, to: destination)
+        return destination
+    }
+
+    /// Persist resume data when the transfer failed, then build the error to throw.
+    ///
+    /// Keeping the resume data is what lets the next attempt continue instead of
+    /// starting over, so a failed transfer is not simply discarded.
+    private static func stashResumeData(
+        _ error: Error,
+        resumeURL: URL,
+        directory: URL
+    ) -> IZError {
+        if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+            try? FileManager.default.createDirectory(
+                at: directory,
                 withIntermediateDirectories: true
             )
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.moveItem(at: temporary, to: destination)
-            return destination
-        case .failure(let error):
-            if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-                try? FileManager.default.createDirectory(
-                    at: resumeDirectory,
-                    withIntermediateDirectories: true
-                )
-                try? data.write(to: resumeURL, options: .atomic)
-            }
-            throw IZError.transport(Self.message(for: error))
+            try? data.write(to: resumeURL, options: .atomic)
         }
+        return IZError.transport(message(for: error))
     }
 
     /// Cancel every transfer started by this actor.
@@ -197,7 +217,7 @@ actor IZPackageDownloader {
         return (attributes[.size] as? NSNumber)?.intValue ?? 0
     }
 
-    private nonisolated static func resumeKey(for url: URL?) -> String {
+    nonisolated private static func resumeKey(for url: URL?) -> String {
         guard let url else {
             return UUID().uuidString
         }

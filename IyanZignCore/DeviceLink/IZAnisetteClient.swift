@@ -299,8 +299,9 @@ public actor IZAnisetteClient {
             session.invalidateAndCancel()
         }
         try await socket.send(.string("{}"))
-        let message = try await withThrowingTaskGroup(of: URLSessionWebSocketTask.Message.self) {
-            group -> URLSessionWebSocketTask.Message in
+        let message = try await withThrowingTaskGroup(
+            of: URLSessionWebSocketTask.Message.self
+        ) { group -> URLSessionWebSocketTask.Message in
             group.addTask {
                 try await socket.receive()
             }

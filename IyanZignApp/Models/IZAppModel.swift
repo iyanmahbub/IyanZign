@@ -41,11 +41,9 @@ final class IZAppModel {
     /// Saved pre-flight configurations.
     var signingPresets: [IZSigningPreset] = [.standard]
     /// Cancellation handles for in-flight install operations.
-    @ObservationIgnored
-    var installTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var installTasks: [String: Task<Void, Never>] = [:]
     /// Requests waiting for one of the two transfer slots.
-    @ObservationIgnored
-    var pendingInstallRequests: [PendingInstall] = []
+    @ObservationIgnored var pendingInstallRequests: [PendingInstall] = []
     /// Maximum concurrent download/install pipelines.
     static let installConcurrencyLimit = 2
     /// Signed packages retained for one-tap renewal.

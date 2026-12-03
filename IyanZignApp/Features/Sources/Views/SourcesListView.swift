@@ -81,10 +81,12 @@ struct IZSourcesView: View {
         }
         .navigationTitle("Catalog & Sources")
         .toolbar {
+            #if !os(macOS)
             ToolbarItem(placement: .primaryAction) {
                 EditButton()
                     .disabled(catalog.prioritizedSources.count < 2)
             }
+            #endif
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isAdding = true

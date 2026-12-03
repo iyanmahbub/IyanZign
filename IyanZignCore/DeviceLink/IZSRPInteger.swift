@@ -227,7 +227,7 @@ struct IZSRPInteger: Equatable, Sendable {
         }
         var remainder = self
         while remainder >= modulus {
-            remainder = remainder - modulus
+            remainder -= modulus
         }
         return remainder
     }

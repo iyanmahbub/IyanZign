@@ -76,33 +76,7 @@ public actor IZDeveloperProvisioningCoordinator {
         guard !deviceUDID.isEmpty else {
             throw IZError.invalidInput("the device identifier is required")
         }
-        let directoryServices = session.directoryServicesIdentifier.isEmpty
-            ? session.appleID
-            : session.directoryServicesIdentifier
-        var credentials = IZPortalCredentials(
-            appleID: session.appleID,
-            directoryServicesIdentifier: directoryServices,
-            sessionToken: session.sessionToken,
-            teamIdentifier: teamIdentifier ?? "",
-            teamName: ""
-        )
-        let portal = IZDeveloperPortalClient(
-            credentials: credentials,
-            anisette: anisette,
-            transport: transport
-        )
-        let teams = try await portal.listTeams()
-        guard let team = teams.first(where: { $0.identifier == teamIdentifier }) ?? teams.first else {
-            throw IZError.notFound("the account has no developer team")
-        }
-        credentials = IZPortalCredentials(
-            appleID: session.appleID,
-            directoryServicesIdentifier: directoryServices,
-            sessionToken: session.sessionToken,
-            teamIdentifier: team.identifier,
-            teamName: team.name
-        )
-        await portal.update(credentials: credentials)
+        let portal = try await authorizedPortal(session: session, teamIdentifier: teamIdentifier)
         let quota = IZAppIDQuotaManager(
             portal: portal,
             ledgerURL: ledgerURL,
@@ -154,6 +128,46 @@ public actor IZDeveloperProvisioningCoordinator {
             device: device
         )
     }
+
+    /// Build a portal client already scoped to the developer team to use.
+    ///
+    /// A team identifier supplied by the caller wins; otherwise the first team
+    /// the account belongs to is selected, so a single-team account needs no
+    /// extra configuration.
+    private func authorizedPortal(
+        session: IZAppleSession,
+        teamIdentifier: String?
+    ) async throws -> IZDeveloperPortalClient {
+        let directoryServices = session.directoryServicesIdentifier.isEmpty
+            ? session.appleID
+            : session.directoryServicesIdentifier
+        let initial = IZPortalCredentials(
+            appleID: session.appleID,
+            directoryServicesIdentifier: directoryServices,
+            sessionToken: session.sessionToken,
+            teamIdentifier: teamIdentifier ?? "",
+            teamName: ""
+        )
+        let portal = IZDeveloperPortalClient(
+            credentials: initial,
+            anisette: anisette,
+            transport: transport
+        )
+        let teams = try await portal.listTeams()
+        guard let team = teams.first(where: { $0.identifier == teamIdentifier }) ?? teams.first else {
+            throw IZError.notFound("the account has no developer team")
+        }
+        let scoped = IZPortalCredentials(
+            appleID: session.appleID,
+            directoryServicesIdentifier: directoryServices,
+            sessionToken: session.sessionToken,
+            teamIdentifier: team.identifier,
+            teamName: team.name
+        )
+        await portal.update(credentials: scoped)
+        return portal
+    }
+
 
     private func matchingCertificate(
         issued: Data,
