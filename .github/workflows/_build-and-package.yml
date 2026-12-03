@@ -381,6 +381,21 @@ jobs:
               -resultBundlePath "$REPORTS_DIR/Tests.xcresult" test
           fi
 
+      - name: Surface test diagnostics
+        if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        shell: bash
+        run: |
+          diagnostics="$RUNNER_TEMP/xcode-diagnostics.log"
+          if [[ ! -s "$diagnostics" ]]; then
+            echo "::error::No Xcode diagnostic file was captured."
+            exit 0
+          fi
+          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection" \
+              "$diagnostics" | head -n 8; tail -n 4 "$diagnostics"; } \
+            | while IFS= read -r line; do
+                printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+              done
+
       - name: Build and test (Swift package)
         if: steps.meta.outputs.project-kind == 'package'
         env:
