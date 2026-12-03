@@ -343,6 +343,7 @@ jobs:
           if [[ "$ARCHIVE" == "true" ]]; then
             invoke "${root_flag[@]}" "${flags[@]}" -destination "$destination" -archivePath "$ARCHIVE_PATH" archive
           else
+            flags+=(CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="")
             invoke "${root_flag[@]}" "${flags[@]}" -destination "$destination" build
           fi
           if [[ "$RUN_TESTS" == "true" ]]; then
@@ -696,7 +697,7 @@ jobs:
             root_flag=(-project "$(ls -d -- *.xcodeproj | head -n 1)")
           fi
           flags=(-scheme IyanZign -configuration Release -derivedDataPath "$derived"
-                 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+                 CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
                  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
                  IYANZIGN_RELEASE_VERSION="$RELEASE_VERSION"
                  IYANZIGN_RELEASE_CHANNEL="$CHANNEL"
