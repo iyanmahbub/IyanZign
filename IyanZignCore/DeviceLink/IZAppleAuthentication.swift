@@ -720,7 +720,7 @@ public actor IZAppleAuthenticationClient {
         if let errors = object["serviceErrors"] as? [[String: Any]],
            let first = errors.first,
            let code = first["code"] as? Int,
-           code == -20209 {
+           code == -20_209 {
             return .authentication("this Apple Account is locked; reset it before signing in")
         }
         return .authentication(serviceError(in: object) ?? fallback)

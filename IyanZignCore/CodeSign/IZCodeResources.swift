@@ -119,7 +119,6 @@ public enum IZCodeResources {
         ]
     }
 
-
     private static var rules: [String: Any] {
         [
             "^.": true,

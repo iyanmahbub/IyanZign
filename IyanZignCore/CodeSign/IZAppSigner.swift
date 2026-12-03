@@ -427,7 +427,6 @@ public actor IZAppSigner {
         counters.binaries += 1
     }
 
-
     private func resourceSeal(
         bundle: URL,
         executable: String,
@@ -509,7 +508,7 @@ public actor IZAppSigner {
         identifier: String,
         isMain: Bool,
         identity: IZCryptoIdentity?,
-        entitlements: [String: Any]?,
+        entitlements: Data?,
         algorithm: IZDigest.Algorithm,
         adHoc: Bool,
         resourceDirectoryDigest: Data?
@@ -563,7 +562,6 @@ public actor IZAppSigner {
         }
         return try IZMachO.embedding(signature, in: padded)
     }
-
 
     /// Repack an unpacked package. Every entry beside `Payload` — symbols,
     /// Swift support libraries, metadata — is written back unchanged.

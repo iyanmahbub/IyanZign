@@ -195,7 +195,9 @@ public struct IZLiveOcspChecker: IZOcspChecking {
         guard fields.count >= 2 else {
             throw IZError.protocolViolation("certificate status response carries no payload")
         }
-        let (basicFields, entry, signatureVerified) = try unwrap(fields: fields)
+        let decoded = try unwrap(fields: fields)
+        let entry = decoded.entry
+        let signatureVerified = decoded.signatureVerified
         switch entry[1].tagNumber {
         case 0:
             return Decoded(
@@ -233,9 +235,15 @@ public struct IZLiveOcspChecker: IZOcspChecking {
     ///
     /// Each nesting level is a separate ASN.1 wrapper, so every hop is validated
     /// before the next is read rather than trusting the length of the chain.
+    private struct Unwrapped {
+        let basicFields: [IZDERNode]
+        let entry: [IZDERNode]
+        let signatureVerified: Bool
+    }
+
     private static func unwrap(
         fields: [IZDERNode]
-    ) throws -> (basicFields: [IZDERNode], entry: [IZDERNode], signatureVerified: Bool) {
+    ) throws -> Unwrapped {
         guard fields.count >= 2 else {
             throw IZError.protocolViolation("certificate status response carries no payload")
         }
@@ -265,9 +273,12 @@ public struct IZLiveOcspChecker: IZOcspChecking {
         guard entry.count >= 2 else {
             throw IZError.protocolViolation("certificate status entry is truncated")
         }
-        return (basicFields, entry, signatureVerified)
+        return Unwrapped(
+            basicFields: basicFields,
+            entry: entry,
+            signatureVerified: signatureVerified
+        )
     }
-
 
     private static func revocationDetails(_ node: IZDERNode) throws -> (date: Date?, reason: String?) {
         let children = try node.children()

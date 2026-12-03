@@ -483,14 +483,20 @@ public enum IZArchive {
         )
     }
 
+    private struct Zip64Values {
+        var uncompressed: Int?
+        var compressed: Int?
+        var localOffset: Int?
+    }
+
     private static func zip64ExtendedValues(
         _ extra: Data,
         uncompressed: Bool,
         compressed: Bool,
         localOffset: Bool
-    ) throws -> (uncompressed: Int?, compressed: Int?, localOffset: Int?) {
+    ) throws -> Zip64Values {
         var reader = IZBinaryReader(data: extra)
-        var result: (uncompressed: Int?, compressed: Int?, localOffset: Int?) = (nil, nil, nil)
+        var result = Zip64Values()
         while reader.remaining >= 4 {
             let header = try reader.readUInt16LittleEndian()
             let length = Int(try reader.readUInt16LittleEndian())
