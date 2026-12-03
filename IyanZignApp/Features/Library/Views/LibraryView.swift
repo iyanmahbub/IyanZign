@@ -151,8 +151,7 @@ struct IZLibraryView: View {
         } else {
             if !model.signedRecords.isEmpty {
                 Section("Signed applications") {
-                    ForEach(model.signedRecords) {
-                        record in
+                    ForEach(model.signedRecords) { record in
                         signedRecordRow(record)
                     }
                 }
@@ -274,8 +273,7 @@ struct IZLibraryView: View {
             }
         } else {
             Section {
-                ForEach(artifacts) {
-                    artifact in
+                ForEach(artifacts) { artifact in
                     artifactRow(artifact)
                 }
                 .onDelete { offsets in
@@ -357,7 +355,7 @@ struct IZLibraryView: View {
 
     @ViewBuilder private var cleanupSection: some View {
         let candidates = model.cleanupCandidates
-        if candidates.count > 0 {
+        if !candidates.isEmpty {
             Section("Storage") {
                 Button {
                     isShowingCleanup = true

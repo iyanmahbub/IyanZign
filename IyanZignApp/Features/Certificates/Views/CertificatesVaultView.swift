@@ -194,8 +194,7 @@ struct IZCertificatesView: View {
     @ViewBuilder private var identitySection: some View {
         if !credentials.identityCertificates.isEmpty {
             Section("Identity chain") {
-                ForEach(Array(credentials.identityCertificates.enumerated()), id: \.offset) {
-                    index, certificate in
+                ForEach(Array(credentials.identityCertificates.enumerated()), id: \.offset) { index, certificate in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(certificate.commonName)
                             .font(.subheadline.weight(index == 0 ? .semibold : .regular))

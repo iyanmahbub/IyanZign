@@ -114,6 +114,30 @@ struct IZSRPInteger: Equatable, Sendable {
         normalize()
     }
 
+    /// Difference of two magnitudes.
+    ///
+    /// Subtraction is exact only when `left >= right`; the precondition keeps a
+    /// negative result from silently wrapping into a huge positive value.
+    static func - (left: IZSRPInteger, right: IZSRPInteger) -> IZSRPInteger {
+        precondition(left >= right)
+        var result = [UInt32](repeating: 0, count: left.limbs.count)
+        var borrow: Int64 = 0
+        for index in left.limbs.indices {
+            let difference = Int64(left.limbs[index]) - Int64(right.limb(at: index)) - borrow
+            if difference < 0 {
+                result[index] = UInt32(bitPattern: Int32(truncatingIfNeeded: difference + (Int64(1) << 32)))
+                borrow = 1
+            } else {
+                result[index] = UInt32(difference)
+                borrow = 0
+            }
+        }
+        var value = IZSRPInteger()
+        value.limbs = result
+        value.normalize()
+        return value
+    }
+
     static func + (left: IZSRPInteger, right: IZSRPInteger) -> IZSRPInteger {
         let count = max(left.limbs.count, right.limbs.count)
         var result = [UInt32](repeating: 0, count: count + 1)
@@ -231,26 +255,6 @@ struct IZSRPInteger: Equatable, Sendable {
             return sum
         }
         return sum - modulus
-    }
-
-    private static func - (left: IZSRPInteger, right: IZSRPInteger) -> IZSRPInteger {
-        precondition(left >= right)
-        var result = [UInt32](repeating: 0, count: left.limbs.count)
-        var borrow: Int64 = 0
-        for index in left.limbs.indices {
-            let difference = Int64(left.limbs[index]) - Int64(right.limb(at: index)) - borrow
-            if difference < 0 {
-                result[index] = UInt32(bitPattern: Int32(truncatingIfNeeded: difference + (Int64(1) << 32)))
-                borrow = 1
-            } else {
-                result[index] = UInt32(difference)
-                borrow = 0
-            }
-        }
-        var value = IZSRPInteger()
-        value.limbs = result
-        value.normalize()
-        return value
     }
 
     static func < (left: IZSRPInteger, right: IZSRPInteger) -> Bool {

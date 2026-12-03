@@ -124,37 +124,47 @@ struct CertificateHealthSnapshot: Sendable, Equatable {
             )
         }
 
-        let state: CertificateHealth
-        let headline: String
-        switch revocation {
-        case .revoked:
-            state = .critical
-            headline = "Revoked"
-        case .unknown:
-            state = .warning
-            headline = "Revocation not verified"
-        case .good, .unchecked:
-            if certificate.isExpired || profile?.isExpired == true {
-                state = .critical
-                headline = "Expired"
-            } else if certificate.expiresSoon || profile?.expiresSoon == true {
-                state = .warning
-                headline = "Expiring soon"
-            } else if revocation == .unchecked {
-                state = .warning
-                headline = "Not verified yet"
-            } else {
-                state = .healthy
-                headline = "Healthy"
-            }
-        }
+        let verdict = verdict(
+            for: certificate,
+            profile: profile,
+            revocation: revocation
+        )
 
         return CertificateHealthSnapshot(
-            state: state,
-            headline: headline,
+            state: verdict.state,
+            headline: verdict.headline,
             detail: certificate.commonName,
             rings: rings
         )
+    }
+
+    /// Classify the identity and its profile into one state and one headline.
+    ///
+    /// Revocation outranks expiry because a revoked identity cannot be renewed
+    /// back into service; an unverified identity is reported as a warning
+    /// rather than a healthy result so the caller never overstates its state.
+    private static func verdict(
+        for certificate: IZSigningCertificate,
+        profile: IZProvisioningSummary?,
+        revocation: IZOCSPStatus.State
+    ) -> (state: CertificateHealth, headline: String) {
+        switch revocation {
+        case .revoked:
+            return (.critical, "Revoked")
+        case .unknown:
+            return (.warning, "Revocation not verified")
+        case .good, .unchecked:
+            if certificate.isExpired || profile?.isExpired == true {
+                return (.critical, "Expired")
+            }
+            if certificate.expiresSoon || profile?.expiresSoon == true {
+                return (.warning, "Expiring soon")
+            }
+            if revocation == .unchecked {
+                return (.warning, "Not verified yet")
+            }
+            return (.healthy, "Healthy")
+        }
     }
 
     /// Remaining fraction of a validity window, clamped to zero through one.

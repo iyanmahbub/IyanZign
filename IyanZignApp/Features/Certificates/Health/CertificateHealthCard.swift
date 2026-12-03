@@ -52,7 +52,7 @@ struct CertificateHealthCard: View {
                 fraction: ring.fraction,
                 tint: bandTint(ring),
                 diameter: compact ? 24 : 30,
-                symbol: ring.daysRemaining.map { $0 < 0 ? "xmark" : nil } ?? nil
+                symbol: ring.daysRemaining.flatMap { $0 < 0 ? "xmark" : nil }
             )
             VStack(alignment: .leading, spacing: 1) {
                 Text(ring.title)
