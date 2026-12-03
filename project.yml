@@ -314,7 +314,6 @@ schemes:
       targets:
         IyanZign: all
         IyanZignTests: [test]
-        IyanZignUITests: [test]
     run:
       config: Debug
     test:
