@@ -28,12 +28,20 @@ enum IZSpotlightIndexer {
             )
         }
         let index = CSSearchableIndex.default()
-        index.deleteSearchableItems(withDomainIdentifiers: [domain]) { _ in
-            index.indexSearchableItems(items) { _ in }
+        Task { @MainActor in
+            do {
+                try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+                try await index.indexSearchableItems(items)
+            } catch {
+                // Search indexing is best-effort; the library remains usable.
+            }
         }
     }
 
     static func removeAll() {
-        CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domain]) { _ in }
+        let index = CSSearchableIndex.default()
+        Task { @MainActor in
+            try? await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+        }
     }
 }
