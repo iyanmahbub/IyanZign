@@ -6,6 +6,7 @@
 //  through a single parser, and hands the backing services to the views.
 //
 
+import Foundation
 import SwiftUI
 
 @main
@@ -49,9 +50,16 @@ struct IyanZignApp: App {
                     model.quickAction = IZQuickAction(rawValue: raw)
                 }
                 .task {
+                    guard !Self.isRunningUnitTests else {
+                        return
+                    }
                     await catalog.loadStarterSources()
                 }
         }
+    }
+
+    private static var isRunningUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     private func route(_ url: URL) async {

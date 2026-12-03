@@ -291,6 +291,8 @@ targets:
         PRODUCT_NAME: IyanZignTests
         PRODUCT_BUNDLE_IDENTIFIER: com.iyanzign.tests
         GENERATE_INFOPLIST_FILE: "YES"
+        "TEST_HOST[sdk=iphone*]": "$(BUILT_PRODUCTS_DIR)/IyanZign.app/IyanZign"
+        "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/IyanZign.app/Contents/MacOS/IyanZign"
 
   IyanZignUITests:
     type: bundle.ui-testing
