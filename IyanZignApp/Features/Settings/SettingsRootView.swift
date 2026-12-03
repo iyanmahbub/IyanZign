@@ -183,3 +183,11 @@ struct IZSettingsHubView: View {
             .environment(AutoRenewalCoordinator())
     }
 }
+
+/// Named entry point used by previews and navigation hosts that refer to the
+/// Settings root by its file name.
+struct SettingsRootView: View {
+    var body: some View {
+        IZSettingsHubView()
+    }
+}
