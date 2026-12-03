@@ -331,29 +331,7 @@ jobs:
               if [[ -d "$REPORTS_DIR/Tests.xcresult" ]]; then
                 xcrun xcresulttool get --path "$REPORTS_DIR/Tests.xcresult" --format json \
                   > "$RUNNER_TEMP/xcresult.json" 2>/dev/null || true
-                python3 - "$RUNNER_TEMP/xcresult.json" "$diagnostics" <<'PYDIAG'
-import json, sys
-wanted = {"message", "testCaseName", "issueType", "title", "subtitle", "exceptionType", "terminationReason"}
-def walk(value, output):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if key in wanted and isinstance(child, dict) and isinstance(child.get("_value"), str):
-                output.append(f"{key}: {child['_value']}")
-            else:
-                walk(child, output)
-    elif isinstance(value, list):
-        for child in value:
-            walk(child, output)
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        tree = json.load(handle)
-except Exception:
-    raise SystemExit(0)
-lines = []
-walk(tree, lines)
-with open(sys.argv[2], "a", encoding="utf-8") as handle:
-    handle.write("\n".join(lines[:200]) + "\n")
-PYDIAG
+                python3 Scripts/xcresult_diagnostics.py "$RUNNER_TEMP/xcresult.json" "$diagnostics"
               fi
               find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' -print 2>/dev/null                 | sort | tail -n 3 | while IFS= read -r report; do
                     printf '\n--- %s ---\n' "$(basename "$report")" >> "$diagnostics"
