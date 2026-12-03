@@ -344,10 +344,12 @@ jobs:
           }
           # shellcheck disable=SC2206
           root_flag=($ROOT_FLAG)
+          # Bundle identifiers are target-specific and live in project.yml. A
+          # command-line override would apply to every target and make each
+          # extension share the app identifier, which Simulator rejects.
           flags=(-scheme "$SCHEME" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA"
                  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$MARKETING"
-                 IYANZIGN_RELEASE_VERSION="$VERSION"
-                 PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
+                 IYANZIGN_RELEASE_VERSION="$VERSION")
           if [[ "$PLATFORM" == "macOS" ]]; then
             destination="platform=macOS"
             flags+=(ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO)
@@ -730,8 +732,7 @@ jobs:
                  CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
                  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
                  IYANZIGN_RELEASE_VERSION="$RELEASE_VERSION"
-                 IYANZIGN_RELEASE_CHANNEL="$CHANNEL"
-                 PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
+                 IYANZIGN_RELEASE_CHANNEL="$CHANNEL")
           if [[ "$PLATFORM" == "macOS" ]]; then
             destination="platform=macOS"
             if [[ "$UNIVERSAL_MACOS" == "true" ]]; then
