@@ -62,6 +62,10 @@ struct IyanZignApp: App {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
+    private static var isRunningUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     private func route(_ url: URL) async {
         if let link = IZDeepLink(url: url) {
             switch link.action {
