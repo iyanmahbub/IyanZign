@@ -247,6 +247,19 @@ jobs:
       lint: true
       upload-artifacts: true
 
+  ui-smoke-ios:
+    name: iOS and iPadOS / UI smoke
+    needs: governance
+    uses: ./.github/workflows/_build-and-package.yml
+    with:
+      platform: iOS
+      configuration: Debug
+      scheme: IyanZignUITests
+      run-tests: true
+      lint: false
+      upload-artifacts: true
+      artifact-name: iyanzign-ui-smoke
+
   build-macos:
     name: macOS
     needs: governance
