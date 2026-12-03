@@ -403,6 +403,11 @@ jobs:
         if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
         shell: bash
         run: |
+          if [[ -s "$RUNNER_TEMP/xcodebuild.log" ]]; then
+            tail -n 8 "$RUNNER_TEMP/xcodebuild.log" | while IFS= read -r line; do
+              printf '::error::xcode log: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+            done
+          fi
           diagnostics="$RUNNER_TEMP/xcode-diagnostics.log"
           if [[ ! -s "$diagnostics" && -s "$GITHUB_WORKSPACE/xcode-diagnostics.log" ]]; then
             diagnostics="$GITHUB_WORKSPACE/xcode-diagnostics.log"
@@ -411,7 +416,7 @@ jobs:
             echo "::error::No Xcode diagnostic file was captured."
             exit 0
           fi
-          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason|Test Case|Failure Message):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection" \
+          { grep -E "^(message|testCaseName|issueType|title|subtitle|exceptionType|terminationReason|Test Case|Failure Message):|Exception|exception|Crashed|crashed|Termination|termination|signal|Diagnostic collection|Build script failed" \
               "$diagnostics" | head -n 8; tail -n 4 "$diagnostics"; } \
             | while IFS= read -r line; do
                 printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
