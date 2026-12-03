@@ -398,6 +398,21 @@ jobs:
                 printf '::error::diagnostic: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
               done
 
+      - name: Surface crash reports
+        if: failure() && (steps.meta.outputs.project-kind == 'workspace' || steps.meta.outputs.project-kind == 'project')
+        shell: bash
+        run: |
+          sleep 2
+          python3 Scripts/crash_report_summary.py "$HOME/Library/Logs/DiagnosticReports" \
+            > "$RUNNER_TEMP/crash-summary.log" 2>/dev/null || true
+          if [[ ! -s "$RUNNER_TEMP/crash-summary.log" ]]; then
+            echo "::notice::No crash report was available."
+            exit 0
+          fi
+          head -n 10 "$RUNNER_TEMP/crash-summary.log" | while IFS= read -r line; do
+            printf '::error::crash: %s\n' "$(printf '%s' "$line" | cut -c1-900)"
+          done
+
       - name: Build and test (Swift package)
         if: steps.meta.outputs.project-kind == 'package'
         env:
